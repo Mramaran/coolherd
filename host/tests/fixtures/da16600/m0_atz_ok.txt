@@ -1,0 +1,4 @@
+
+Display result on
+Echo off
+OK
