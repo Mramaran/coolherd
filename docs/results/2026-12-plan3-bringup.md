@@ -1,0 +1,46 @@
+# Plan 3 bring-up record (BGK-RA6E2, R7FA6E2BB)
+
+This file records the bring-up checks of the Plan 3 firmware port in the order they were run. Each check has an id, the date, what was done, what was observed, PASS or FAIL, the evidence file under `build/` with its SHA-256 (`build/` is git-ignored and stays on the local machine), and the gate that was given for it. Values are "recorded" or "observed" from the board, never claimed beyond what the evidence shows. Pack citations are to files in `~/.local/share/renesas/e2_studio/internal/projectgen/ra/packs/` (FSP 6.6.0).
+
+## B0 — read-only backup
+
+- **Date:** 2026-12-08
+- **Gate given:** read-only, no gate needed
+- **What was done:** `tools/fw/backup.sh` ran J-Link (`JLinkExe -NoGui 1 -device R7FA6E2BB -if SWD -speed 4000 -autoconnect 1`, V10.10a) twice with a command file containing only `connect`, `h`, `savebin` and `mem32` lines (the script greps its own command file for write-type commands and aborts if one is present). Each read saved code flash `0x00000000`, 0x40000 bytes, data flash `0x08000000`, 0x1000 bytes, and the five option words at the design's section 2 addresses. Nothing was written to the board.
+- **What was observed:**
+  - `code.bin` is 262144 bytes in both reads and the two files are byte-identical.
+  - `data.bin` is 4096 bytes in both reads and the two reads differ (656 bytes differ). Erased data flash does not read as a fixed value, so this is noted and not treated as a failure.
+  - The five option-word lines are identical in both reads.
+  - The CPU was halted at a different PC in each read (`0x000031F0`, then `0x000029A0`, IPSR 0), so the factory firmware was executing, not stuck at one address, when halted.
+- **Result: PASS**
+- **Evidence:** `build/board_backup/2026-12-08/` (code.bin, data.bin, option_words.txt, SHA256SUMS, plus the `a/` and `b/` reads with their J-Link logs).
+
+  | file | SHA-256 |
+  |---|---|
+  | `code.bin` (= `a/code.bin` = `b/code.bin`) | `a217415c315ac8026226f380a425942807864de6df9261e32792b02ef00539ed` |
+  | `data.bin` (copy of `a/`) | `8edc3ed542817f1882f905a6146618249b2d0010affaf340e63a93abb993f8c9` |
+  | `b/data.bin` | `fc6f079bc837af642f2f51f72cad4556d5f7029afb728853a91a9a8690475fe0` |
+  | `option_words.txt` | `e0874954a6d538cdc87cae67daf7b05e5c1b73fcf18ad6a4a5ffdaf220ec94df` |
+
+### Raw option words (as read, identical in both reads)
+
+| name | address | words |
+|---|---|---|
+| OFS0 | `0x0100A100` | `FFFFFFFF` |
+| OSIS | `0x0100A120` | `FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF` |
+| OFS1_SEC | `0x0100A200` | `FFFFFDFF` |
+| BPS_SEC | `0x0100A240` | `FFFFFFFF` |
+| PBPS_SEC | `0x0100A260` | `FFFFFFFF` |
+
+### Decoding
+
+- **IWDT: stopped after reset.** OFS0 bit 1 is 1 (`0xFFFFFFFF`), and 1 means "IWDT is stopped after a reset" (`Renesas.RA_mcu_ra6e2.6.6.0.pack`, `.module_descriptions/Renesas##BSP##ra6e2##linker####6.6.0.xml` L8–10: `iwdt_start_mode.disabled` is `1 << 1`, `.enabled` is `0 << 1`; consistent with `r_iwdt.c` L33 as cited by the design). The other OFS0 fields are all erased (1) as well. The WDT start mode (bit 17, L47–48) is also 1, "Stop WDT after a reset (register-start mode)".
+- **OSIS (ID code): all `FF`.** All four words are `FFFFFFFF`, so no ID code is set.
+- **BPS_SEC and PBPS_SEC:** both `FFFFFFFF` (erased). Not decoded further; nothing in this plan depends on them.
+- **OFS1_SEC `0xFFFFFDFF`:**
+  - Bit 8 is 1: "HOCO oscillation is disabled after reset" (linker module description L146: `hoco_osc.disabled` is `1 << 8`; `enabled` is `0 << 8`, L145). This agrees with the design's observation that after reset the clock is MOCO.
+  - HOCO frequency field: `BSP_FEATURE_BSP_OFS1_HOCOFRQ_OFFSET` is 9 (`MCU/ra/fsp/src/bsp/mcu/ra6e2/bsp_feature.h` L106) and `BSP_FEATURE_BSP_OFS1_HOCOFRQ_MASK` is `0xFFFFF9FF` (L105), so the field is 2 bits wide, bits 10:9. In `0xFFFFFDFF`, bit 10 is 1 and bit 9 is 0, so **the field value is 2**.
+  - Value 2 decodes to **HOCO = 20 MHz**: `Renesas##BSP##ra6e2##fsp####6.6.0.xml` (same pack) L126–127 (`BSP_CFG_HOCO_FREQUENCY == 2` gives `BSP_HOCO_HZ (20000000)`; 0 gives 16 MHz at L122–123, 1 gives 18 MHz at L124–125) and the clock option table in the same file L1323 (`board.clock.hoco.freq.20m`, `BSP_CFG_HOCO_FREQUENCY` `(2)`). The linker description L237 builds the word as `BSP_CFG_HOCO_FREQUENCY << BSP_FEATURE_BSP_OFS1_HOCOFRQ_OFFSET`.
+  - Bit 2 of OFS1_SEC is 1 ("Voltage monitor 0 reset is disabled after reset", L136) and bits 1:0 are `11` (level 2.80 V, L142); not relevant to this plan.
+- **Consequence for Task 8:** the option words are not flashed by the first images, so the project's `BSP_CFG_HOCO_FREQUENCY` must be **2 (20 MHz)**, equal to the value recorded here, or every clock and the UART rate would be off. Check F1 (tick) proves it on the board.
+- **Other observation:** J-Link reported "Secure Debug: Enabled (SSD)" and "Security extension: implemented" while connecting; the read-only reads above were not blocked by it.
