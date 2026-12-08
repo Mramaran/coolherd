@@ -1,0 +1,7 @@
+latitude,longitude,elevation,utc_offset_seconds,timezone,timezone_abbreviation
+16.203865,77.36243,392.0,19800,Asia/Kolkata,GMT+5:30
+
+time,temperature_2m (°C),relative_humidity_2m (%),shortwave_radiation (W/m²),wind_speed_10m (m/s)
+2022-05-01T12:00,40.2,16,906.0,3.77
+2022-05-01T13:00,41.0,14,896.0,3.01
+2022-05-01T14:00,41.0,14,782.0,2.70
