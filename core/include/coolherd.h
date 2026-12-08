@@ -170,4 +170,7 @@ void node_on_connect(ch_node_t *nd, uint32_t now_ms);
 void node_on_disconnect(ch_node_t *nd);
 void node_on_line(ch_node_t *nd, const char *line, uint32_t now_ms);
 void node_tick(ch_node_t *nd, uint32_t now_ms);
+/* Plan 3 (design 4.6) */
+uint32_t node_ack(const ch_node_t *nd);                            /* the acknowledged log sequence */
+void node_restore_ack(ch_node_t *nd, uint32_t ack);                /* after a reset; limited like an ack line */
 #endif

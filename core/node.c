@@ -456,3 +456,19 @@ void node_tick(ch_node_t *nd, uint32_t now_ms)
     }
     sync_tick(n, now_ms);
 }
+
+/* Plan 3 (design 4.6): read the acknowledged sequence, and restore it after a reset. */
+uint32_t node_ack(const ch_node_t *nd)
+{
+    return ((const struct node_impl *)(const void *)nd)->ack;
+}
+
+void node_restore_ack(ch_node_t *nd, uint32_t ack)
+{
+    struct node_impl *n = impl(nd);
+    uint32_t low = (n->ring.lo > 1u ? n->ring.lo : 1u) - 1u;
+    if (n->ring.hi == 0u) ack = 0u;                     /* the same limits as on_ack */
+    else if (ack < low) ack = low;
+    else if (ack > n->ring.hi) ack = n->ring.hi;
+    n->ack = ack;                                       /* nothing else: no publish, no sync start */
+}
