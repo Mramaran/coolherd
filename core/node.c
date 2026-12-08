@@ -1,0 +1,288 @@
+/* The board's behaviour apart from hardware access (design 4.2 to 4.5): commands, sources, samples,
+   telemetry, timeouts and the device clock. Driven by five calls; talks out through ch_node_io_t. */
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include "coolherd.h"
+
+struct node_impl {
+    ch_state_t          ctl;            /* the one controller state (design 4.2) */
+    const ch_node_io_t *io;
+    ch_boot_t           boot;
+    ch_ring_t           ring;
+    ch_config_t         cfg;            /* commanded settings; cfg.learn is the commanded learn */
+    ch_sample_t         last_s;         /* last processed sample and its outputs */
+    ch_out_t            last_o;
+    uint32_t            rej;
+    uint32_t            clk_s;          /* device clock, seconds */
+    uint32_t            clk_acc_ms;     /* milliseconds not yet counted into clk_s */
+    uint32_t            now_ms;         /* now_ms of the previous call */
+    uint32_t            real_n;         /* REAL: n of the next sample */
+    uint32_t            real_ms;        /* REAL: now_ms of the last sample */
+    uint32_t            sim_ms;         /* SIM: now_ms of the last sample, or of entering SIM */
+    uint16_t            eps_c, mu_c;    /* for stat */
+    uint8_t             src;            /* CH_SRC_* */
+    uint8_t             persist;
+    uint8_t             ts;             /* the device clock has been set */
+    uint8_t             connected;
+    uint8_t             boot_pending;   /* BOOT (and WDT_RESET) not yet published */
+    uint8_t             real_have;      /* REAL: a sample has been taken since REAL was entered */
+    uint8_t             have_last;      /* last_s and last_o are valid */
+};
+
+_Static_assert(sizeof(struct node_impl) <= sizeof(ch_node_t), "node state too big");
+_Static_assert(_Alignof(struct node_impl) <= _Alignof(ch_node_t), "node state alignment");
+
+static struct node_impl *impl(ch_node_t *nd) { return (struct node_impl *)(void *)nd; }
+
+static const char *const EVT_NAME[7] = {
+    "ZONE", "FOG_BLOCKED", "HEAT_SEVERE", "SENSOR_FAULT", "FAILSAFE_ON", "NIGHT_NO_RECOVERY", "YIELD_ADVISORY"
+};
+
+uint32_t node_size(void) { return (uint32_t)sizeof(ch_node_t); }
+
+/* ------------------------------------------------------------------ helpers */
+
+static char src_char(uint8_t src) { return src == CH_SRC_SIM ? 'S' : (src == CH_SRC_DEMO ? 'D' : 'R'); }
+
+static char ctl_char(uint8_t ctl)
+{
+    static const char c[4] = { 'C', 'T', 'H', 'I' };
+    return ctl < 4u ? c[ctl] : '?';
+}
+
+static void clock_advance(struct node_impl *n, uint32_t now_ms)
+{
+    uint32_t d = now_ms - n->now_ms;           /* unsigned: a wrap of now_ms is harmless */
+    n->now_ms = now_ms;
+    n->clk_acc_ms += d % 1000u;
+    n->clk_s += d / 1000u + n->clk_acc_ms / 1000u;
+    n->clk_acc_ms %= 1000u;
+}
+
+static int publish(struct node_impl *n, uint8_t topic, const char *line, uint8_t retain)
+{
+    return n->io->publish(n->io->ctx, topic, line, retain);
+}
+
+/* Controller configuration actually used: learning is forced off in REAL (spec 3.3). */
+static ch_config_t ctl_cfg(const struct node_impl *n)
+{
+    ch_config_t c = n->cfg;
+    if (n->src == CH_SRC_REAL) c.learn = 0u;
+    return c;
+}
+
+static void ctl_reset(struct node_impl *n)
+{
+    ch_config_t c = ctl_cfg(n);
+    ctl_init(&n->ctl, &c);
+    n->have_last = 0u;
+    n->eps_c = n->cfg.eps0_c;
+    n->mu_c = n->cfg.mu0_c;
+}
+
+static void publish_stat(struct node_impl *n)
+{
+    char buf[CH_OUT_MAX];
+    ch_stat_t s;
+    memset(&s, 0, sizeof s);
+    s.fw = n->io->fw;
+    s.boot = n->boot.boot_count;
+    s.wdt = n->boot.wdt_count;
+    s.rej = n->rej;
+    s.lo = n->ring.lo;
+    s.hi = n->ring.hi;
+    s.ack = 0u;
+    s.thr_d[0] = n->cfg.thr_d[0];
+    s.thr_d[1] = n->cfg.thr_d[1];
+    s.thr_d[2] = n->cfg.thr_d[2];
+    s.delta_d = n->cfg.delta_d;
+    s.eps_c = n->eps_c;
+    s.mu_c = n->mu_c;
+    s.src = src_char(n->src);
+    s.ctl = ctl_char(n->cfg.ctl);
+    s.learn = n->cfg.learn;
+    s.persist = n->persist;
+    s.ts = n->ts;
+    if (proto_format_stat(buf, (uint16_t)sizeof buf, &s) > 0)
+        (void)publish(n, CH_TOPIC_STAT, buf, 1u);
+}
+
+/* Time stamp of a node event: the device clock in REAL, the last processed sample's t in SIM. */
+static uint32_t event_time(const struct node_impl *n)
+{
+    if (n->src == CH_SRC_SIM && n->have_last) return n->last_s.t;
+    return n->clk_s;
+}
+
+static void publish_node_event(struct node_impl *n, const char *code, char src)
+{
+    char buf[CH_OUT_MAX];
+    if (proto_format_evt(buf, (uint16_t)sizeof buf, event_time(n), src, code, 0, 0) > 0)
+        (void)publish(n, CH_TOPIC_EVT, buf, 0u);
+}
+
+static void publish_tel(struct node_impl *n)
+{
+    char buf[CH_OUT_MAX];
+    if (proto_format_tel(buf, (uint16_t)sizeof buf, &n->last_s, &n->last_o, src_char(n->src), ctl_char(n->cfg.ctl)) > 0)
+        (void)publish(n, CH_TOPIC_TEL, buf, 0u);
+}
+
+static void enter_source(struct node_impl *n, uint8_t src, uint32_t now_ms)
+{
+    ring_close(&n->ring);
+    n->src = src;
+    ctl_reset(n);
+    n->real_have = 0u;
+    n->real_n = 0u;
+    n->sim_ms = now_ms;
+}
+
+/* ------------------------------------------------------------------ samples */
+
+static void process(struct node_impl *n, const ch_sample_t *s)
+{
+    char buf[CH_OUT_MAX];
+    ch_out_t o;
+    uint8_t pattern;
+
+    ctl_step(&n->ctl, s, &o);
+    n->last_s = *s;
+    n->last_o = o;
+    n->have_last = 1u;
+    n->eps_c = o.eps_c;
+    n->mu_c = o.mu_c;
+
+    for (unsigned i = 0; i < 7u; i++) {
+        int len;
+        if (!(o.events & (1u << i))) continue;
+        if ((1u << i) == CH_EVT_YIELD_ADVISORY)
+            len = proto_format_evt_day(buf, (uint16_t)sizeof buf, s->t, src_char(n->src), EVT_NAME[i],
+                                       o.thi_d, o.gain_d, o.advisory_day);
+        else
+            len = proto_format_evt(buf, (uint16_t)sizeof buf, s->t, src_char(n->src), EVT_NAME[i], o.thi_d, o.gain_d);
+        if (len > 0) (void)publish(n, CH_TOPIC_EVT, buf, 0u);
+    }
+    publish_tel(n);
+    pattern = (uint8_t)((o.why == CH_WHY_BLOCKED ? CH_PAT_FOG_REFUSED : 0) |
+                        (o.alert ? CH_PAT_ALERT : 0) | (o.fault ? CH_PAT_FAILSAFE : 0));
+    n->io->set_outputs(n->io->ctx, o.fan, o.fog, pattern);
+}
+
+static void sim_sample(struct node_impl *n, const ch_sample_t *in, uint32_t now_ms)
+{
+    ch_sample_t s = *in;
+    if (n->src != CH_SRC_SIM) { n->rej++; return; }
+    n->sim_ms = now_ms;
+    if (n->have_last && s.n == n->last_s.n && s.t == n->last_s.t) {
+        publish_tel(n);                    /* a resend: answer from memory, do not step again */
+        return;
+    }
+    process(n, &s);
+}
+
+static void real_sample(struct node_impl *n, uint32_t now_ms)
+{
+    ch_sample_t s;
+    memset(&s, 0, sizeof s);
+    s.n = n->real_n++;
+    s.t = n->clk_s;
+    s.valid = (uint8_t)(n->io->read_real(n->io->ctx, &s.t_c, &s.rh_c) == 0);
+    if (!s.valid) { s.t_c = 0; s.rh_c = 0u; }
+    n->real_have = 1u;
+    n->real_ms = now_ms;
+    process(n, &s);
+}
+
+/* ----------------------------------------------------------------- commands */
+
+#define TASK4_KEYS ((uint16_t)(CH_CMD_SRC | CH_CMD_RESET))
+
+static void command(struct node_impl *n, const ch_cmd_t *c, uint32_t now_ms)
+{
+    if ((c->present & (uint16_t)~TASK4_KEYS) != 0u ||
+        ((c->present & CH_CMD_SRC) && c->src == CH_SRC_DEMO)) {
+        n->rej++;
+        publish_stat(n);
+        return;
+    }
+    if ((c->present & CH_CMD_SRC) && c->src != n->src)
+        enter_source(n, c->src, now_ms);
+    if (c->present & CH_CMD_RESET)
+        ctl_reset(n);
+    publish_stat(n);
+}
+
+/* -------------------------------------------------------------------- calls */
+
+void node_init(ch_node_t *nd, const ch_node_io_t *io, const ch_boot_t *boot, uint32_t now_ms)
+{
+    struct node_impl *n = impl(nd);
+    memset(nd, 0, sizeof *nd);
+    n->io = io;
+    n->boot = *boot;
+    n->now_ms = now_ms;
+    n->boot_pending = 1u;
+    ring_init(&n->ring, &io->store);
+    ctl_config_default(&n->cfg);
+    n->src = CH_SRC_REAL;
+    n->sim_ms = now_ms;
+    ctl_reset(n);
+    io->set_outputs(io->ctx, 1u, 0u, (uint8_t)CH_PAT_FAILSAFE);
+}
+
+void node_on_connect(ch_node_t *nd, uint32_t now_ms)
+{
+    struct node_impl *n = impl(nd);
+    clock_advance(n, now_ms);
+    n->connected = 1u;
+    (void)publish(n, CH_TOPIC_LWT, "online", 1u);
+    publish_stat(n);
+    if (n->boot_pending) {
+        n->boot_pending = 0u;
+        publish_node_event(n, "BOOT", src_char(n->src));
+        if (n->boot.reset_cause == CH_RESET_WDT)
+            publish_node_event(n, "WDT_RESET", src_char(n->src));
+    }
+}
+
+void node_on_disconnect(ch_node_t *nd)
+{
+    impl(nd)->connected = 0u;
+}
+
+void node_on_line(ch_node_t *nd, const char *line, uint32_t now_ms)
+{
+    struct node_impl *n = impl(nd);
+    ch_msg_t m;
+    uint8_t kind;
+    clock_advance(n, now_ms);
+    kind = proto_parse(line, &m);
+    switch (kind) {
+    case CH_MSG_SAMPLE: sim_sample(n, &m.sample, now_ms); break;
+    case CH_MSG_CMD:    command(n, &m.cmd, now_ms); break;
+    case CH_MSG_ACK:    break;
+    default:
+        n->rej++;
+        if (line != NULL && line[0] == 'C') publish_stat(n);
+        break;
+    }
+}
+
+void node_tick(ch_node_t *nd, uint32_t now_ms)
+{
+    struct node_impl *n = impl(nd);
+    clock_advance(n, now_ms);
+    if (n->src == CH_SRC_SIM) {
+        if (now_ms - n->sim_ms >= CH_SIM_TIMEOUT_MS) {
+            publish_node_event(n, "SIM_TIMEOUT", 'S');
+            enter_source(n, CH_SRC_REAL, now_ms);
+            publish_stat(n);
+        }
+    } else if (n->src == CH_SRC_REAL) {
+        if (!n->real_have || now_ms - n->real_ms >= CH_REAL_PERIOD_MS)
+            real_sample(n, now_ms);
+    }
+}

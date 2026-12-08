@@ -141,4 +141,31 @@ void ring_init(ch_ring_t *r, const ch_store_t *st);     /* scan; every block fou
 int  ring_append(ch_ring_t *r, uint32_t slot, uint32_t record, uint8_t synced, uint8_t sim);   /* 0 ok */
 void ring_close(ch_ring_t *r);                          /* closes the open block if it holds a record */
 int  ring_read(const ch_ring_t *r, uint32_t seq, uint32_t *hdr, uint32_t rec[CH_BLOCK_RECS]);  /* 0 ok */
+
+/* Plan 2 (design 4.2): the board's behaviour apart from hardware access. Never reads a clock, never blocks;
+   time enters only as now_ms (wraps; compared by unsigned difference). Not re-entrant: all five calls
+   come from one thread or task. io must outlive the node. */
+enum { CH_TOPIC_TEL = 0, CH_TOPIC_EVT = 1, CH_TOPIC_LOG = 2, CH_TOPIC_STAT = 3, CH_TOPIC_LWT = 4 };
+enum { CH_RESET_POWER = 0, CH_RESET_WDT = 1 };
+enum { CH_PAT_FOG_REFUSED = 1 << 0, CH_PAT_ALERT = 1 << 1, CH_PAT_FAILSAFE = 1 << 2 };
+#define CH_REAL_PERIOD_MS  10000u
+#define CH_SIM_TIMEOUT_MS  30000u
+typedef struct { uint32_t boot_count, wdt_count; uint8_t reset_cause; } ch_boot_t;
+typedef struct {
+    void *ctx;
+    int  (*publish)(void *ctx, uint8_t topic, const char *line, uint8_t retain);   /* 0 queued; must not block */
+    int  (*read_real)(void *ctx, int16_t *t_c, uint16_t *rh_c);                     /* 0 ok */
+    void (*set_outputs)(void *ctx, uint8_t fan, uint8_t fog, uint8_t pattern);
+    void (*hang)(void *ctx);
+    ch_store_t store;
+    const char *fw;
+} ch_node_io_t;
+#define CH_NODE_BYTES 1024u
+typedef struct { uint64_t w[CH_NODE_BYTES / 8u]; } ch_node_t;      /* opaque storage */
+uint32_t node_size(void);                                          /* sizeof(ch_node_t) */
+void node_init(ch_node_t *nd, const ch_node_io_t *io, const ch_boot_t *boot, uint32_t now_ms);
+void node_on_connect(ch_node_t *nd, uint32_t now_ms);
+void node_on_disconnect(ch_node_t *nd);
+void node_on_line(ch_node_t *nd, const char *line, uint32_t now_ms);
+void node_tick(ch_node_t *nd, uint32_t now_ms);
 #endif
