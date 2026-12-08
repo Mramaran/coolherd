@@ -1,9 +1,13 @@
 """Ten-city 2022 hot-season weather set (pre-registered). Fetch subcommand only; simulation comes later."""
+import multiprocessing
 import os
 import sys
 from dataclasses import dataclass
 
+from host.sil import compare
 from host.sil.compare import week_start
+from host.sil.metrics import summarise
+from host.sil.run import SAMPLES_PER_DAY, iter_run
 from host.twin.weather import (WeatherError, check_season_coverage, fetch, geocode,
                                grid_cell, load)
 
@@ -59,6 +63,44 @@ def readme_rows(cities, geocoded: dict[str, tuple[float, float]] | None = None) 
         rows.append(f"| {os.path.basename(path)} | {c.town} | {c.state} | {requested} | {origin} "
                     f"| {glat} N, {glon} E | {SEASON_START} to {FETCH_END} |")
     return rows
+
+
+def simulate_city(path: str, date: str | None, variant: str, shed, days: float,
+                  seed: int = 1) -> list[dict[str, float]]:
+    """One summary per simulated day; at most one day of rows is held at a time."""
+    w = load(path)
+    start = week_start(w, date)
+    if days >= 1:
+        check_season_coverage(w, start, days, path)
+    cfg = compare.make_config(compare.VARIANTS[variant])
+    daily: list[dict[str, float]] = []
+    block: list = []
+    for row in iter_run(w, shed, cfg, start, days, seed):
+        block.append(row)
+        if len(block) == SAMPLES_PER_DAY:
+            daily.append(summarise(block, delta=compare.DELTA))
+            block = []
+    if block:
+        daily.append(summarise(block, delta=compare.DELTA))
+    return daily
+
+
+def _season_job(job: tuple) -> list[dict[str, float]]:
+    return simulate_city(*job)
+
+
+def run_season(cities: dict[str, tuple[str, str | None]], variants: tuple[str, ...], shed,
+               days: float, seed: int = 1,
+               processes: int | None = None) -> dict[tuple[str, str], list[dict]]:
+    keys = [(c, v) for c in cities for v in variants]
+    jobs = [(cities[c][0], cities[c][1], v, shed, days, seed) for c, v in keys]
+    n = min(len(jobs), processes or os.cpu_count() or 1)
+    if n <= 1:
+        results = [_season_job(j) for j in jobs]
+    else:
+        with multiprocessing.Pool(n) as pool:
+            results = pool.map(_season_job, jobs, chunksize=1)
+    return dict(zip(keys, results))
 
 
 def fetch_all() -> None:

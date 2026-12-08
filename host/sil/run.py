@@ -7,7 +7,7 @@ import argparse
 import dataclasses
 import os
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Iterator
 
 from host import coolherd_ffi as ch
 from host.twin.plant import Sensor, Shed, ShedParams, thi_adj
@@ -46,8 +46,9 @@ class Row:
     thi_adj: float
 
 
-def run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
-        schedule: Callable[[int], tuple[bool, bool]] | None = None) -> list[Row]:
+def iter_run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
+             schedule: Callable[[int], tuple[bool, bool]] | None = None) -> Iterator[Row]:
+    """Yield rows one at a time. Validation happens on the first next(), before any row."""
     count = round(days * SAMPLES_PER_DAY)
     if start < weather.start:
         raise ValueError(f"start {start} is before the weather file begins at {weather.start}")
@@ -59,7 +60,6 @@ def run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
     plant = Shed(shed, wx0.t_out, wx0.rh_out)
     sensor = Sensor(seed)
     ctl = ch.Controller(cfg)
-    rows: list[Row] = []
     for n in range(count):
         t = start + SAMPLE_S * n
         wx = weather.at(t)
@@ -67,15 +67,19 @@ def run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
         out = ctl.step(n, t, t_c, rh_c)
         fan, fog = schedule(t) if schedule else (bool(out.fan), bool(out.fog))
         so = plant.step(wx, bool(fan), bool(fog))
-        rows.append(Row(
+        yield Row(
             n=n, t=t, t_out=wx.t_out, rh_out=wx.rh_out, wind=wx.wind,
             t_in=plant.t_in, rh_in=plant.rh_in, t_c=int(t_c), rh_c=int(rh_c),
             thi_d=out.thi_d, thp_d=out.thp_d, fc_d=out.fc_d, gain_d=out.gain_d,
             eps_c=out.eps_c, mu_c=out.mu_c, zone=out.zone,
             fan=out.fan, fog=out.fog, why=out.why, events=out.events,
             sprayed_kg=so.sprayed_kg, evap_kg=so.evap_kg, waste_kg=so.waste_kg,
-            thi_adj=thi_adj(plant.t_in, plant.rh_in, wx.wind, bool(fan), shed.wind_factor)))
-    return rows
+            thi_adj=thi_adj(plant.t_in, plant.rh_in, wx.wind, bool(fan), shed.wind_factor))
+
+
+def run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
+        schedule: Callable[[int], tuple[bool, bool]] | None = None) -> list[Row]:
+    return list(iter_run(weather, shed, cfg, start, days, seed, schedule))
 
 
 _FIELDS = dataclasses.fields(Row)
