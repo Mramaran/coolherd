@@ -50,6 +50,7 @@ class Emulator:
         self._inject: "queue.Queue[str]" = queue.Queue()
         self._stop = threading.Event()
         self._first_stat = threading.Event()
+        self._stat_sent: str | None = None
         self._thread: threading.Thread | None = None
         self._link: Link | None = None
         self.node = self._new_node(RESET_POWER)
@@ -77,16 +78,17 @@ class Emulator:
         return n
 
     def _out(self, name: str, line: str, retain: bool):
-        if name == "stat":
-            self._first_stat.set()
         if self.drop is not None and self.drop("out", name, line):
             return
-        if self._link is not None:
-            self._link.publish(name, line, retain)
+        if self._link is None:
+            return
+        if name == "stat" and self._stat_sent is None:
+            self._stat_sent = line                 # start() returns when the broker echoes this line back
+        self._link.publish(name, line, retain)
 
     def start(self) -> None:
         self._link = Link(self.settings, "emu-" + secrets.token_hex(4), will=("lwt", "offline"))
-        self._link.start(subscribe=("in",))
+        self._link.start(subscribe=("in", "stat"))
         self._thread = threading.Thread(target=self._run, name="emu-node", daemon=True)
         self._thread.start()
         if not self._first_stat.wait(5.0):
@@ -105,6 +107,10 @@ class Emulator:
         if m is None:
             return None
         name, line = m
+        if name == "stat":
+            if self._stat_sent is not None and line == self._stat_sent:
+                self._first_stat.set()             # the broker holds our stat now, not an older retained one
+            return None
         if name != "in":
             return None
         if self.drop is not None and self.drop("in", name, line):

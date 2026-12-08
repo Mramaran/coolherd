@@ -126,8 +126,9 @@ class Link:
             self._c.loop_stop()
             self._started = False
 
-    def publish(self, name: str, line: str, retain: bool = False) -> None:
-        self._c.publish(topic(self.settings.user, name), line, qos=0, retain=retain)
+    def publish(self, name: str, line: str, retain: bool = False) -> paho.MQTTMessageInfo:
+        """Queues the message; call wait_for_publish() on the result to know it has been written out."""
+        return self._c.publish(topic(self.settings.user, name), line, qos=0, retain=retain)
 
     def get(self, timeout: float) -> tuple[str, str] | None:
         try:
