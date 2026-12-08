@@ -160,3 +160,41 @@ def test_figure_notes_say_twin_not_accepted(tmp_path, monkeypatch):
     season.fig_savings(r, str(tmp_path / "a.png"))
     season.fig_rh(r, {"x": 30.0}, str(tmp_path / "b.png"))
     assert notes.count("twin not accepted; model result") == 2
+
+
+# ---------------------------------------------------------------- post-hoc Δ = 1 / 1 season study
+
+from host.sil import season_delta1 as sd1
+
+def test_simulate_city_runs_the_post_hoc_gate_and_rejects_unknown_variants():
+    daily = season.simulate_city("host/tests/fixtures/wx_small.csv", None, "coolherd_1_1", DEMO_SHED, 2 / 24)
+    assert len(daily) == 1
+    with pytest.raises(KeyError, match="nope"):
+        season.simulate_city("host/tests/fixtures/wx_small.csv", None, "nope", DEMO_SHED, 2 / 24)
+
+def two_gates(w2, w1, heat2=100.0, heat1=100.0):
+    r = {k: v for k, v in fake(w2, 20, 30, 40, ch_heat=heat2).items() if k[1] != "coolherd"}
+    r[("x", "coolherd_d2")] = [day(w2, heat2)] * 3
+    r[("x", "coolherd_1_1")] = [day(w1, heat1)] * 3
+    return r
+
+def test_as_coolherd_picks_one_gate_and_keeps_baselines():
+    m = sd1.as_coolherd(two_gates(5, 8), "coolherd_1_1")
+    assert set(m) == {("x", v) for v in season.SEASON_CONTROLLERS}
+    assert season.season_totals(m[("x", "coolherd")])["water_l"] == 24
+
+def test_comparison_lines_show_both_gates_per_city():
+    text = "\n".join(sd1.comparison_lines(two_gates(5, 8, heat1=103.0), ["x"]))
+    assert "| x | 15 | 24 | +60 % | 100.0 / 103.0 |" in text
+    assert "saves / does not save" in text
+    assert "passes the water rule in 0 of 1 cities at Δ = 1 / 1 and 1 of 1 at Δ = 2" in text
+
+def test_post_hoc_report_is_labelled_and_never_claims_pre_registration(tmp_path):
+    p = tmp_path / "d1.md"
+    sd1.write_report(two_gates(5, 8), {"x": 30.0}, str(p))
+    text = p.read_text()
+    assert text.splitlines()[0] == "SIL: same C source on PC, shed simulated"
+    assert "post hoc" in text.splitlines()[2] and "**Post hoc:**" in text
+    assert "`delta_d` = 10, `delta_max_d` = 10" in text and "pinned by" not in text
+    assert "## Δ = 1 / 1 against the pre-registered Δ = 2" in text
+    assert "fig_season_delta1_savings.png" in text and "measured" not in text.lower()

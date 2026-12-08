@@ -78,6 +78,16 @@ def readme_rows(cities, geocoded: dict[str, tuple[float, float]] | None = None) 
     return rows
 
 
+def _variant(name: str):
+    """Config edit for a controller name: the pre-registered set, else the post-hoc Δ set."""
+    if name in compare.VARIANTS:
+        return compare.VARIANTS[name]
+    from host.sil import delta_choice
+    if name in delta_choice.VARIANTS:
+        return delta_choice.VARIANTS[name]
+    raise KeyError(f"unknown controller variant {name!r}")
+
+
 def simulate_city(path: str, date: str | None, variant: str, shed, days: float,
                   seed: int = 1) -> list[dict[str, float]]:
     """One summary per simulated day; at most one day of rows is held at a time."""
@@ -85,7 +95,7 @@ def simulate_city(path: str, date: str | None, variant: str, shed, days: float,
     start = week_start(w, date)
     if days >= 1:
         check_season_coverage(w, start, days, path)
-    cfg = compare.make_config(compare.VARIANTS[variant])
+    cfg = compare.make_config(_variant(variant))
     daily: list[dict[str, float]] = []
     block: list = []
     for row in iter_run(w, shed, cfg, start, days, seed):
@@ -238,10 +248,24 @@ def _saved_cell(s: dict) -> str:
     return f"{s['litres']:.0f} L ({pct})"
 
 
-def write_season_report(result, rh: dict[str, float], path: str) -> None:
+PREREG_CONTROLLERS_NOTE = (
+    "(the same C source as the firmware, "
+    "`config_default()` with the pre-registered gate pinned by `host/sil/compare.py` for the CoolHerd "
+    f"variant (`delta_d` = {compare.PREREG_DELTA_D}, `delta_max_d` = {compare.PREREG_DELTA_MAX_D}: "
+    f"Δ = {compare.PREREG_DELTA_D / 10:.1f} THI points in zone 2, {compare.PREREG_DELTA_MAX_D / 10:.1f} in zone 3); "
+    "the shipped firmware default moved to 1.0 / 1.0 post hoc on 2026-12-08 and this season study was "
+    "not run at that setting); no ablation variants.")
+
+
+def write_season_report(result, rh: dict[str, float], path: str,
+                        title: str = "Season-long water comparison across cities (SIL)",
+                        controllers_note: str = PREREG_CONTROLLERS_NOTE,
+                        extra: list[str] | None = None,
+                        figures: tuple[str, str] = ("fig_season_savings.png", "fig_season_rh.png")) -> None:
+    """`extra` lines are inserted after "Where the claim fails", before the figures."""
     cities = sorted({c for c, _ in result}, key=lambda c: [x.key for x in SEASON_CITIES].index(c)
                     if c in [x.key for x in SEASON_CITIES] else 1000)
-    L = [plots.LABEL, "", "# Season-long water comparison across cities (SIL)", "",
+    L = [plots.LABEL, "", f"# {title}", "",
          "The shed is a model (the twin in `host/twin/`), the weather is Open-Meteo reanalysis: gridded model "
          "output for outdoor air, not station records and not shed air. The controllers are the same C source "
          "that runs on the RA6E2, executed on the PC. Nothing in this report is a measurement. "
@@ -253,12 +277,7 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
          f"- Season: {SEASON_START} 00:00 IST, {SEASON_DAYS} days, one continuous run per city and controller; "
          "weather is the 2022 Open-Meteo file of each city.",
          "- Cities: " + ", ".join(cities) + ".",
-         "- Controllers: " + ", ".join(SEASON_CONTROLLERS) + " (the same C source as the firmware, "
-         "`config_default()` with the pre-registered gate pinned by `host/sil/compare.py` for the CoolHerd "
-         f"variant (`delta_d` = {compare.PREREG_DELTA_D}, `delta_max_d` = {compare.PREREG_DELTA_MAX_D}: "
-         f"Δ = {compare.PREREG_DELTA_D / 10:.1f} THI points in zone 2, {compare.PREREG_DELTA_MAX_D / 10:.1f} in zone 3); "
-         "the shipped firmware default moved to 1.0 / 1.0 post hoc on 2026-12-08 and this season study was "
-         "not run at that setting); no ablation variants.",
+         "- Controllers: " + ", ".join(SEASON_CONTROLLERS) + " " + controllers_note,
          "- Shed: `DEMO_SHED` with the calibrated `k_surf` and `k_mass` from `host/twin/calibration.json` "
          "(`with_fit`); same shed, same noise seed 1 and same initial state for every run.",
          "- Pulse metrics are summarised per simulated day, so a fog pulse spanning midnight counts in both "
@@ -297,9 +316,11 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
         L += [f"- {c}: {why}." for c, why in fails]
     else:
         L.append(f"CoolHerd saved water in all {len(cities)} cities under the rule above.")
+    if extra:
+        L += [""] + extra
     L += ["", "## Figures", "",
-          "- `fig_season_savings.png`: mean daily litres saved against each baseline, whiskers at the daily minimum and maximum.",
-          "- `fig_season_rh.png`: percent of water saved against `thi_only` versus afternoon RH.",
+          f"- `{figures[0]}`: mean daily litres saved against each baseline, whiskers at the daily minimum and maximum.",
+          f"- `{figures[1]}`: percent of water saved against `thi_only` versus afternoon RH.",
           "", rh_relation_sentence(result, rh, cities),
           "", f"Design: [{os.path.basename(SPEC)}]({SPEC})", ""]
     d = os.path.dirname(path)
@@ -322,9 +343,9 @@ def _note(fig) -> None:
              fontsize=8, color="0.25")
 
 
-def fig_savings(result, path: str) -> None:
+def fig_savings(result, path: str, title: str = "Water saved by CoolHerd per day, season") -> None:
     cities = _cities_of(result)
-    fig, axes = plots.labelled("Water saved by CoolHerd per day, season", nrows=1, ncols=len(BASELINES))
+    fig, axes = plots.labelled(title, nrows=1, ncols=len(BASELINES))
     for ax, b in zip(axes, BASELINES):
         sv = [savings(result, c)[b] for c in cities]
         mean = [s["litres"] / season_totals(result[(c, "coolherd")])["days"] for s, c in zip(sv, cities)]
@@ -340,9 +361,10 @@ def fig_savings(result, path: str) -> None:
     plots.save(fig, path)
 
 
-def fig_rh(result, rh: dict[str, float], path: str) -> None:
+def fig_rh(result, rh: dict[str, float], path: str,
+           title: str = "Water saved vs thi_only against afternoon RH") -> None:
     cities = _cities_of(result)
-    fig, ax = plots.labelled("Water saved vs thi_only against afternoon RH")
+    fig, ax = plots.labelled(title)
     skipped = []
     for c in cities:
         pct = savings(result, c)["thi_only"]["percent"]
