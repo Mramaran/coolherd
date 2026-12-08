@@ -28,6 +28,7 @@ struct node_impl {
     uint8_t             boot_pending;   /* BOOT (and WDT_RESET) not yet published */
     uint8_t             real_have;      /* REAL: a sample has been taken since REAL was entered */
     uint8_t             have_last;      /* last_s and last_o are valid */
+    uint8_t             fault_left;     /* samples still to be treated as invalid (C;fault=sensor) */
 };
 
 _Static_assert(sizeof(struct node_impl) <= sizeof(ch_node_t), "node state too big");
@@ -146,8 +147,14 @@ static void process(struct node_impl *n, const ch_sample_t *s)
 {
     char buf[CH_OUT_MAX];
     ch_out_t o;
+    ch_sample_t in = *s;
     uint8_t pattern;
 
+    if (n->fault_left > 0u) {
+        n->fault_left--;
+        in.valid = 0u;
+    }
+    s = &in;
     ctl_step(&n->ctl, s, &o);
     n->last_s = *s;
     n->last_o = o;
@@ -198,21 +205,77 @@ static void real_sample(struct node_impl *n, uint32_t now_ms)
 
 /* ----------------------------------------------------------------- commands */
 
-#define TASK4_KEYS ((uint16_t)(CH_CMD_SRC | CH_CMD_RESET))
+#define THR_MIN_D   500
+#define THR_MAX_D   1100
+#define THR_GAP_D   20
+#define DELTA_MAX_D 100
+#define TIME_MIN    1600000000u
+#define FAULT_SAMPLES 6u
+
+/* Design 4.2 command table: a line is checked whole before anything is applied. */
+static int command_valid(const ch_cmd_t *c)
+{
+    if ((c->present & CH_CMD_SRC) && c->src == CH_SRC_DEMO) return 0;
+    if (c->present & CH_CMD_THR) {
+        for (unsigned i = 0; i < 3u; i++)
+            if (c->thr_d[i] < THR_MIN_D || c->thr_d[i] > THR_MAX_D) return 0;
+        if (c->thr_d[1] - c->thr_d[0] < THR_GAP_D || c->thr_d[2] - c->thr_d[1] < THR_GAP_D) return 0;
+    }
+    if ((c->present & CH_CMD_DELTA) && (c->delta_d < 0 || c->delta_d > DELTA_MAX_D)) return 0;
+    if ((c->present & CH_CMD_TIME) && c->time < TIME_MIN) return 0;
+    return 1;
+}
+
+static void set_time(struct node_impl *n, uint32_t epoch)
+{
+    uint8_t first = (uint8_t)!n->ts;
+    n->clk_s = epoch;
+    n->clk_acc_ms = 0u;
+    n->ts = 1u;
+    if (first && n->src == CH_SRC_REAL)
+        ctl_time_sync_reset(&n->ctl);
+}
 
 static void command(struct node_impl *n, const ch_cmd_t *c, uint32_t now_ms)
 {
-    if ((c->present & (uint16_t)~TASK4_KEYS) != 0u ||
-        ((c->present & CH_CMD_SRC) && c->src == CH_SRC_DEMO)) {
+    uint8_t cfg_changed = 0u;
+    if (!command_valid(c)) {
         n->rej++;
         publish_stat(n);
         return;
     }
     if ((c->present & CH_CMD_SRC) && c->src != n->src)
         enter_source(n, c->src, now_ms);
-    if (c->present & CH_CMD_RESET)
+    if ((c->present & CH_CMD_CTL) && c->ctl != n->cfg.ctl) {
+        ch_config_t e;
+        n->cfg.ctl = c->ctl;
+        e = ctl_cfg(n);
+        ctl_set_config(&n->ctl, &e);           /* a controller change resets the state */
+        n->have_last = 0u;
+        n->eps_c = n->cfg.eps0_c;
+        n->mu_c = n->cfg.mu0_c;
+    }
+    if (c->present & CH_CMD_THR) {
+        n->cfg.thr_d[0] = c->thr_d[0];
+        n->cfg.thr_d[1] = c->thr_d[1];
+        n->cfg.thr_d[2] = c->thr_d[2];
+        cfg_changed = 1u;
+    }
+    if (c->present & CH_CMD_DELTA) { n->cfg.delta_d = c->delta_d; cfg_changed = 1u; }
+    if (c->present & CH_CMD_LEARN) { n->cfg.learn = c->learn; cfg_changed = 1u; }
+    if (cfg_changed) {
+        ch_config_t e = ctl_cfg(n);
+        ctl_set_config(&n->ctl, &e);           /* same controller: keeps the learned state */
+    }
+    if (c->present & CH_CMD_PERSIST) n->persist = c->persist;
+    if (c->present & CH_CMD_TIME) set_time(n, c->time);
+    if (c->present & CH_CMD_RESET) {
         ctl_reset(n);
+        n->fault_left = 0u;
+    }
+    if (c->present & CH_CMD_FAULT) n->fault_left = FAULT_SAMPLES;
     publish_stat(n);
+    if (c->present & CH_CMD_HANG) n->io->hang(n->io->ctx);
 }
 
 /* -------------------------------------------------------------------- calls */
