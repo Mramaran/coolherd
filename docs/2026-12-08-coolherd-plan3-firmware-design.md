@@ -1,6 +1,6 @@
 # CoolHerd Plan 3: firmware port to the BGK-RA6E2 — design
 
-Date: 8 December 2026. Status: draft for the team's approval; reviewed once by a second reader, whose findings are folded in. Nothing in this document has been built, flashed or run on the board.
+Date: 8 December 2026. Status: approved by the team on 8 December 2026, after one review by a second reader whose findings are folded in. Plan: `docs/superpowers/plans/2026-12-08-coolherd-firmware-port.md`. Nothing in this document has been built, flashed or run on the board.
 
 Parent spec: `docs/2026-12-04-coolherd-kit-only-design.md` ("spec"). Plan 2 design: `docs/2026-12-08-coolherd-plan2-mqtt-design.md` ("P2"). Plans 1 and 2 are done and are reused, not rewritten.
 
@@ -299,7 +299,7 @@ The same firmware with the AT layer replaced by an RTT transport behind the same
 ## 5. Protecting the board
 
 1. **Backup first, read-only.** `tools/fw/backup.sh` saves code flash (`0x00000000`, 256 KB), data flash (`0x08000000`, 4 KB) and the option words at the addresses in section 2 to `build/board_backup/<date>/`, with SHA-256 sums, and reads them twice to see the two reads agree. Data flash reads of erased cells are not stable [pack]; a difference there is noted, not treated as a failure. Whether the factory image can be restored from this backup is TO CONFIRM and is not relied on: the factory firmware is in LOCKUP and is not needed again.
-2. **First images write code flash only.** The option-word sections are removed from the file given to J-Link. Before any image that contains them is flashed (only the watchdog variant), the plan prints each option word in the image beside the value read from the board; OSIS must be all `FF` in both, and only OFS0 may differ, in the IWDT fields only.
+2. **First images write code flash only.** The option-word sections are removed from the file given to J-Link. One consequence [pack]: the HOCO frequency is a field of OFS1_SEC (`BSP_CFG_HOCO_FREQUENCY << BSP_FEATURE_BSP_OFS1_HOCOFRQ_OFFSET`, linker module description L237), so the project's HOCO setting must equal the value read from the board in the backup, or every clock and the UART rate would be off; the tick check F1 proves it. Before any image that contains them is flashed (only the watchdog variant), the plan prints each option word in the image beside the value read from the board; OSIS must be all `FF` in both, and only OFS0 may differ, in the IWDT fields only.
 3. **Every flash goes through `tools/fw/flash.sh`**, which prints the file, its size, its SHA-256, the address ranges it will write and the option-word comparison, and stops until a person types yes. The executing agent never passes that answer itself.
 4. **DA16600 settings.** Stored settings are changed only by hand and each change is a YES-GATE; the session commands the firmware sends by itself are listed and approved once, at N1 (section 3). Before the first setting is changed, the module's current values are read and saved (`AT+NWMQBR=?`-style queries where they exist, TO CONFIRM per command; and the reply to `AT+SDKVER`). A factory reset of the module is a separate YES-GATE and is only step 1 of the failure ladder.
 5. **Data flash.** The first write test uses one block in the ring area (block 63), after a blank check of the whole 4 KB has been saved. It is a YES-GATE.
