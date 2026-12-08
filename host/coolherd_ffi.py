@@ -165,6 +165,10 @@ class Controller:
         lib.ctl_set_config(self._state, ctypes.byref(self.cfg))
 
     def step(self, n: int, t: int, t_c: int, rh_c: int, valid: bool = True) -> Out:
+        for name, v, lo, hi in (("n", n, 0, 0xFFFFFFFF), ("t", t, 0, 0xFFFFFFFF),
+                                ("t_c", t_c, -32768, 32767), ("rh_c", rh_c, 0, 0xFFFF)):
+            if not lo <= v <= hi:
+                raise ValueError(f"{name}={v} does not fit ch_sample_t ({lo}..{hi})")
         s = Sample(n, t, t_c, rh_c, 1 if valid else 0)
         o = Out()
         lib.ctl_step(self._state, ctypes.byref(s), ctypes.byref(o))

@@ -2,6 +2,9 @@
 
 Fits k_surf, k_mass, spray rate and duty on a fixed grid; then runs CoolHerd in the demo shed with the
 fitted k_surf and k_mass. SIL: same C source on PC, shed simulated.
+
+Unlike the plant modules (plant.py, psychro.py, weather.py, sheds.py), which never import the controller
+binding, this module drives the C controller through host.sil.run for its step-3 runs.
 """
 import dataclasses
 import json
@@ -306,8 +309,8 @@ def _report(results: list[dict], best: dict, step3: list[dict]) -> str:
               "configuration except delta_d (delta_max_d stays 10), seed 1, 7 days from 00:00 IST "
               "1 May 2022. \"Hours with predicted gain ≥ 2\" counts samples with zone ≥ 2 and "
               "gain_d ≥ 20 (spec section 7, risk 2). Fog on-time counts samples with fog = 1 "
-              "(pulses nominally 6 samples on, 24 off; pulses cut short when the gate closes still count as "
-              "pulses), split by the controller's reason code: fogging "
+              "(pulses 6 samples on, 24 off; a started pulse runs its full cycle even if the gate closes, and only "
+              "a drop to zone < 2 or a sensor fault cancels it), split by the controller's reason code: fogging "
               "through the zone 2 gate (delta_d), fogging through the zone 3 gate (delta_max_d = 10), "
               "and probe pulses. All values per day.", ""]
     lines.append(_md_table(

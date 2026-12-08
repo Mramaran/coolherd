@@ -68,3 +68,9 @@ def test_zone_enter_level_is_guarded():
     assert f(c, 0) == pytest.approx(73.0)                       # clamped to zone 1
     assert f(c, 7) == pytest.approx(85.0)                       # clamped to zone 3
 
+
+@pytest.mark.parametrize("args", [(0, 0, 32768, 5000), (0, 0, -32769, 5000), (0, 0, 3000, 65536),
+                                  (0, 0, 3000, -1), (-1, 0, 3000, 5000), (0, 2 ** 32, 3000, 5000)])
+def test_step_refuses_values_the_sample_cannot_hold(args):
+    with pytest.raises(ValueError):
+        ch.Controller().step(*args)

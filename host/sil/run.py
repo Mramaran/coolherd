@@ -1,6 +1,8 @@
 """Lock-step SIL runner: the C controller against the independent Python shed twin.
 
-Only this package imports both the controller binding and the shed model.
+This package and host/twin/calibrate.py (which drives the controller for its step-3 CoolHerd runs)
+import both the controller binding and the shed model; the plant modules host/twin/plant.py,
+psychro.py, weather.py and sheds.py never import the binding.
 Label on every trace: "SIL: same C source on PC, shed simulated".
 """
 import argparse

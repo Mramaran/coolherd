@@ -249,7 +249,15 @@ def pulse_breakdown(rows: list[Row]) -> dict:
     return out
 
 
-def write_report(matrix: dict, curves: dict, sens: list, path: str, breakdown: dict | None = None) -> None:
+def mean_on_samples(fog) -> float | None:
+    """Samples with fog = 1 per pulse start (rising edge); None when there are no pulses."""
+    fog = list(fog)
+    starts = sum(1 for k, f in enumerate(fog) if f == 1 and (k == 0 or fog[k - 1] != 1))
+    return sum(1 for f in fog if f == 1) / starts if starts else None
+
+
+def write_report(matrix: dict, curves: dict, sens: list, path: str, breakdown: dict | None = None,
+                 on_time: tuple[str, dict] | None = None) -> None:
     weeks = list(OrderedDict.fromkeys(w for (w, _) in matrix))
     L: list[str] = [LABEL, ""]
     L.append("# Controller comparison on the shed twin (SIL)")
@@ -289,6 +297,15 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str, breakdown: d
              f"`ineffective_pulses` always means pulses whose THI drop at the sensor within the next "
              f"{LOOK_AHEAD} samples was under {DELTA:g} THI points (the Table I row), whatever Δ the controller "
              f"itself used. `pred_abs_err` is n/a when a run has no pulses.")
+    L.append("- Thermostat pulses are not comparable with the other controllers' pulses. The thermostat's fog "
+             "has its own hysteresis: shed air dropping below 31 °C ends the on-phase at once, and re-crossing "
+             "32 °C starts a new pulse, so its pulses are often shorter than 6 samples and one nominal pulse can "
+             "be counted as several. Its `pulses` and `ineffective_pulses` counts are therefore not on the same "
+             "footing as those of `timer`, `thi_only` and the CoolHerd variants." + (
+                 "" if not on_time else
+                 f" Average on-time per pulse in {on_time[0]} (samples with fog = 1 per pulse start, from the "
+                 "traces): " + ", ".join(f"{v} " + ("no pulses" if x is None else f"{x:.1f} samples")
+                                   for v, x in on_time[1].items()) + "."))
     L.append("- Traces: `results/<week>_<variant>.csv` (not committed); regenerate everything with "
              "`.venv/bin/python -m host.sil.compare`.")
     L.append("")
@@ -733,7 +750,9 @@ def main() -> None:
     print(f"sensitivity: {time.time() - t_start:.1f} s")
     breakdown = {(w, v): pulse_breakdown(read_csv(os.path.join(csv_dir, f"{w}_{v}.csv")))
                  for w in MAY_WEEKS for v in BREAKDOWN_VARIANTS}
-    write_report(matrix, curves, sens, os.path.join(out_dir, "comparison.md"), breakdown)
+    on_time = ("raichur_may", {v: mean_on_samples(r.fog for r in read_csv(os.path.join(csv_dir, f"raichur_may_{v}.csv")))
+                               for v in CONTROLLERS})
+    write_report(matrix, curves, sens, os.path.join(out_dir, "comparison.md"), breakdown, on_time)
     fig_day(csv_dir, "raichur_may", "2022-05-03", os.path.join(out_dir, "fig_day_raichur.png"))
     fig_day(csv_dir, "chennai_may", "2022-05-03", os.path.join(out_dir, "fig_day_chennai.png"))
     fig_bars(csv_dir, matrix, os.path.join(out_dir, "fig_bars.png"))
