@@ -72,7 +72,7 @@ void     ctl_config_default(ch_config_t *cfg);
 uint32_t ctl_state_size(void);                     /* sizeof(ch_state_t) */
 void     ctl_abi_sizes(uint16_t out[3]);           /* sizeof sample, config, out */
 void     ctl_init(ch_state_t *st, const ch_config_t *cfg);        /* full reset */
-void     ctl_set_config(ch_state_t *st, const ch_config_t *cfg);  /* keeps learned state */
+void     ctl_set_config(ch_state_t *st, const ch_config_t *cfg);  /* full reset if ctl or tz_offset_s changes, else keeps learned state */
 void     ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out);
 
 typedef struct { float thi_mean, thi_max, rh_mean; uint8_t fan_min, fog_pulses, fault, written; } ch_logrec_t;

@@ -45,9 +45,16 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
     log_init(&impl(st)->log);
 }
 
+/* Spec 3.3: a controller change (C;ctl=) resets the state to defaults; so does a time-zone change,
+   since every local-time accumulator would otherwise straddle two clocks. Other changes keep it. */
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
 {
-    impl(st)->cfg = *cfg;
+    struct ch_impl *c = impl(st);
+    if (cfg->ctl != c->cfg.ctl || cfg->tz_offset_s != c->cfg.tz_offset_s) {
+        ctl_init(st, cfg);
+        return;
+    }
+    c->cfg = *cfg;
 }
 
 static int16_t round_i16(float v) { return (int16_t)lroundf(v); }
