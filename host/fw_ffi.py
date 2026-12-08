@@ -74,3 +74,29 @@ fwlib.button_init.argtypes = [ctypes.POINTER(Button)]
 fwlib.button_init.restype = None
 fwlib.button_step.argtypes = [ctypes.POINTER(Button), ctypes.c_uint8, ctypes.c_uint32]
 fwlib.button_step.restype = ctypes.c_int
+
+
+# --- fw/app/stateblk: two-copy state block (design 4.6) ---
+from host.node_ffi import Store                   # noqa: E402  (ch_store_t)
+
+SB_WORDS = 16
+SB_MAGIC = 0xC57A
+SB_VERSION = 1
+
+
+class SbData(ctypes.Structure):                   # sb_data_t
+    _fields_ = [("generation", ctypes.c_uint32), ("boot_count", ctypes.c_uint32),
+                ("wdt_count", ctypes.c_uint32), ("ack", ctypes.c_uint32)]
+
+
+_SbWords = ctypes.c_uint32 * SB_WORDS
+fwlib.sb_crc32.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint8]
+fwlib.sb_crc32.restype = ctypes.c_uint32
+fwlib.sb_pack.argtypes = [ctypes.POINTER(SbData), ctypes.POINTER(ctypes.c_uint32)]
+fwlib.sb_pack.restype = None
+fwlib.sb_unpack.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(SbData)]
+fwlib.sb_unpack.restype = ctypes.c_int
+fwlib.sb_load.argtypes = [ctypes.POINTER(Store), ctypes.POINTER(SbData)]
+fwlib.sb_load.restype = ctypes.c_int
+fwlib.sb_save.argtypes = [ctypes.POINTER(Store), ctypes.POINTER(SbData)]
+fwlib.sb_save.restype = ctypes.c_int
