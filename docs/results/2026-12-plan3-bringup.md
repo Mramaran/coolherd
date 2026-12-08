@@ -83,3 +83,11 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - Also kept: `m0_atz_error.txt` (`\r\nERROR:-1\r\n`, SHA-256 b90c44a2…3ad8) and `m0_atz_ok.txt` (`\r\nDisplay result on\nEcho off\r\nOK\r\n`, SHA-256 d372f5d7…4c77; the full 34 bytes are in the decoded `g_res.resp` of `run.log` above).
 - Reading: the module holds a factory or earlier MQTT configuration that is not ours (broker `broker.emqx.io:1883`, subscription `Echo/Equipment1`); it is not joined to any access point and not connected. These are the values to restore if ever needed. Full hashes in the fixture directory (`sha256sum host/tests/fixtures/da16600/*`).
 - Result: **PASS** (replies saved).
+
+## M1 — the module's reset pin (P005, board pack PMOD1_RESET)
+
+- Date: 2026-12-08. Gate: announced in the conversation before it was run ("pulsing P005, the board pack's PMOD1_RESET"); no stored setting changed.
+- Pin: P005 PFS at `0x40080800 + 0x40·0 + 4·5 = 0x40080814`. Bits from `R7FA6E2BB.h` (pack `Renesas.RA_mcu_ra6e2.6.6.0`): L17015 `R_PFS_BASE 0x40080800UL`; L18047–18048 PDR bit 2 (mask 0x4); L18049–18050 PIDR bit 1 (mask 0x2); L18051–18052 PODR bit 0 (mask 0x1); L22018–22021 PWPR PFSWE bit 6, B0WI bit 7. The console sets PODR high first, then PDR (output), then drives low for 160 000 SysTick counts (20 ms at the nominal 8 MHz MOCO, not timed), then high again; only P005's PFS is written.
+- Done: `at_console.py --pulse --wait 5 --save host/tests/fixtures/da16600/m1_pulse.txt`, then `at_console.py --follow 3`.
+- Observed: the pulse flag cleared 22 ms after it was set (observed at host polling granularity), so SysTick counted; `pulse_rx` = 0 (nothing received while P005 was low); then **0 bytes in the following 5 s** and 0 bytes in a further 3 s follow; 0 UART errors. No boot text. The pin level during the pulse was not read back (PIDR), so whether P005 actually went low at the pin is not proven.
+- Result: **FAIL — reset pin not confirmed.** As the plan says for this outcome, the firmware uses `ATZ` only (`at_io_t.reset_pulse` = NULL; `bio_module_reset` not used). Evidence: `host/tests/fixtures/da16600/m1_pulse.txt` (0 bytes).
