@@ -4,6 +4,7 @@ water savings against each baseline, per-city verdict, Markdown report and figur
 CLI: `python -m host.sil.season fetch` downloads the season weather; `python -m host.sil.season run`
 simulates every city and controller and writes docs/results/season.md and two figures.
 """
+import math
 import multiprocessing
 import os
 import statistics
@@ -226,7 +227,7 @@ def rh_relation_sentence(result, rh: dict[str, float], cities: list[str]) -> str
     mr, mp = statistics.fmean(rr), statistics.fmean(rp)
     den = (sum((a - mr) ** 2 for a in rr) * sum((b - mp) ** 2 for b in rp)) ** 0.5
     rho = sum((a - mr) * (b - mp) for a, b in zip(rr, rp)) / den if den else float("nan")
-    shape = "monotone" if abs(rho) == 1.0 else "not monotone"
+    shape = "monotone" if math.isclose(abs(rho), 1.0, abs_tol=1e-9) else "not monotone"
     return (f"Across {len(pts)} cities the saving against thi_only is {shape} in afternoon RH "
             f"(Spearman rank correlation {rho:.2f}); the driest city ({dry[2]}, {dry[0]:.0f} % RH) saves "
             f"{dry[1]:.0f} % and the most humid ({wet[2]}, {wet[0]:.0f} % RH) saves {wet[1]:.0f} %.")
@@ -257,7 +258,7 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
          f"variant (`delta_d` = {compare.PREREG_DELTA_D}, `delta_max_d` = {compare.PREREG_DELTA_MAX_D}: "
          f"Δ = {compare.PREREG_DELTA_D / 10:.1f} THI points in zone 2, {compare.PREREG_DELTA_MAX_D / 10:.1f} in zone 3); "
          "the shipped firmware default moved to 1.0 / 1.0 post hoc on 2026-12-08 and this season study was "
-         "not run at that setting; no ablation variants.",
+         "not run at that setting); no ablation variants.",
          "- Shed: `DEMO_SHED` with the calibrated `k_surf` and `k_mass` from `host/twin/calibration.json` "
          "(`with_fit`); same shed, same noise seed 1 and same initial state for every run.",
          "- Pulse metrics are summarised per simulated day, so a fog pulse spanning midnight counts in both "
@@ -299,7 +300,7 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
     L += ["", "## Figures", "",
           "- `fig_season_savings.png`: mean daily litres saved against each baseline, whiskers at the daily minimum and maximum.",
           "- `fig_season_rh.png`: percent of water saved against `thi_only` versus afternoon RH.",
-          rh_relation_sentence(result, rh, cities),
+          "", rh_relation_sentence(result, rh, cities),
           "", f"Design: [{os.path.basename(SPEC)}]({SPEC})", ""]
     d = os.path.dirname(path)
     if d:

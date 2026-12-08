@@ -112,6 +112,15 @@ def test_report_pins_gate_and_shipped_default_note(tmp_path):
     assert "`delta_d` = 20, `delta_max_d` = 10" in text and "not run at that setting" in text
     assert "Δ = 2.0 THI points in zone 2, 1.0 in zone 3" in text
 
+def test_report_markdown_is_well_formed(tmp_path):
+    p = tmp_path / "s.md"
+    season.write_season_report(fake(5, 20, 30, 40), {"x": 30.0}, str(p))
+    lines = p.read_text().splitlines()
+    ctl = next(l for l in lines if l.startswith("- Controllers:"))
+    assert ctl.count("(") == ctl.count(")")
+    i = next(k for k, l in enumerate(lines) if l.startswith("- `fig_season_rh.png`"))
+    assert lines[i + 1] == ""                      # the RH sentence is its own paragraph, not part of the bullet
+
 def test_report_states_timer_overspray_and_rh_relation(tmp_path):
     p = tmp_path / "s.md"
     season.write_season_report(fake(25, 20, 30, 40), {"x": 30.0}, str(p))
