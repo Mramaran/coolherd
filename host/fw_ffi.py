@@ -100,3 +100,42 @@ fwlib.sb_load.argtypes = [ctypes.POINTER(Store), ctypes.POINTER(SbData)]
 fwlib.sb_load.restype = ctypes.c_int
 fwlib.sb_save.argtypes = [ctypes.POINTER(Store), ctypes.POINTER(SbData)]
 fwlib.sb_save.restype = ctypes.c_int
+
+
+# --- fw/app/at: DA16600 AT layer (Task 5) ---
+AT_BYTES = 1024
+AT_ST_PROBE, AT_ST_RESET, AT_ST_WIFI, AT_ST_MQTT_CFG, AT_ST_CONNECTING, AT_ST_UP, AT_ST_BACKOFF = range(7)
+AT_WRITE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_char), ctypes.c_uint16)
+AT_EVENT = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+AT_LINE = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_char_p)
+
+
+class AtIo(ctypes.Structure):                     # at_io_t
+    _fields_ = [("ctx", ctypes.c_void_p), ("write", AT_WRITE), ("reset_pulse", AT_EVENT),
+                ("on_up", AT_EVENT), ("on_down", AT_EVENT), ("on_line", AT_LINE),
+                ("user", ctypes.c_char_p), ("broker", ctypes.c_char_p)]
+
+
+class At(ctypes.Structure):                       # at_t (opaque)
+    _fields_ = [("w", ctypes.c_uint32 * (AT_BYTES // 4))]
+
+
+_PAt = ctypes.POINTER(At)
+fwlib.at_size.argtypes = []
+fwlib.at_size.restype = ctypes.c_uint32
+fwlib.at_init.argtypes = [_PAt, ctypes.POINTER(AtIo), ctypes.c_uint32]
+fwlib.at_init.restype = None
+fwlib.at_rx.argtypes = [_PAt, ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint32]
+fwlib.at_rx.restype = None
+fwlib.at_step.argtypes = [_PAt, ctypes.c_uint32]
+fwlib.at_step.restype = None
+fwlib.at_is_up.argtypes = [_PAt]
+fwlib.at_is_up.restype = ctypes.c_int
+fwlib.at_can_send.argtypes = [_PAt]
+fwlib.at_can_send.restype = ctypes.c_int
+fwlib.at_publish.argtypes = [_PAt, ctypes.c_uint8, ctypes.c_char_p, ctypes.c_uint8]
+fwlib.at_publish.restype = ctypes.c_int
+fwlib.at_state.argtypes = [_PAt]
+fwlib.at_state.restype = ctypes.c_uint8
+fwlib.at_rx_dropped.argtypes = [_PAt]
+fwlib.at_rx_dropped.restype = ctypes.c_uint32
