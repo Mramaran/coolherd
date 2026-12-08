@@ -41,6 +41,7 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
     impl(st)->cfg = *cfg;
     fog_init(&impl(st)->fog, cfg);
     fc_init(&impl(st)->fc);
+    wel_init(&impl(st)->wel);
 }
 
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
@@ -92,6 +93,7 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     if (c->disc) {
         fc_reset_window(&c->fc);
         fog_disc(&c->fog);
+        wel_disc(&c->wel);
     }
 
     int64_t local = (int64_t)s->t + (int64_t)c->cfg.tz_offset_s;
@@ -101,6 +103,11 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     uint32_t day = (uint32_t)(local / 86400);
     float thi = psy_thi(t, rh);
     fc_push(&c->fc, thi, local_s, day);
+    out->events |= wel_step(&c->wel, thi, local_s, day, &c->cfg, &out->advisory_day);
+    {
+        long th = lroundf(c->wel.thih * 10.0f);
+        out->thih_today_d = (uint16_t)(th > 65535L ? 65535L : th);
+    }
     float fc = fc_forecast(&c->fc, thi, local_s);
     c->last_fc_d = out->fc_d = round_i16(fc * 10.0f);
 

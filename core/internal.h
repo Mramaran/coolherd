@@ -55,6 +55,26 @@ void fog_disc(ch_fog_t *f);                 /* time discontinuity: drop drift hi
 void fog_step(ch_fog_t *f, uint8_t zone, float t, float rh, uint8_t gate,
               const ch_config_t *cfg, fog_res_t *res);
 
+/* Welfare analytics: THI-hours, night recovery, severe-day advisory. Running sums only. */
+typedef struct {
+    float    thih;                 /* THI-hours so far on local day `day` */
+    float    hsum;                 /* sum of THI in the hour being accumulated */
+    float    dsum;                 /* sum of THI over local hours 6..19 */
+    float    nmin;                 /* lowest closed hourly mean of the current night */
+    float    dmean;                /* frozen preceding day mean, valid when dmean_ok */
+    uint32_t day;                  /* local day of thih and sev_n */
+    uint32_t hday;                 /* local day of the hour being accumulated */
+    uint16_t hn, dn, sev_n;        /* samples: this hour, day mean, thi >= thr_d[2] today */
+    uint16_t nmask;                /* bit k: night hour k closed (20..23 -> 0..3, 0..5 -> 4..9) */
+    int8_t   hour;                 /* hour being accumulated, -1 none */
+    uint8_t  have_day, in_night, night_bad, dmean_ok;
+} ch_wel_t;
+
+void     wel_init(ch_wel_t *w);
+void     wel_disc(ch_wel_t *w);    /* time discontinuity: drop the partial hour, spoil the current night */
+uint16_t wel_step(ch_wel_t *w, float thi, uint32_t local_s, uint32_t day,
+                  const ch_config_t *cfg, uint32_t *advisory_day);
+
 /* Real controller state, overlaid on ch_state_t. Later tasks add fields. */
 struct ch_impl {
     ch_config_t cfg;
@@ -62,6 +82,7 @@ struct ch_impl {
     int16_t     last_thi_d, last_tw_c, last_thp_d, last_fc_d;   /* last good sample */
     ch_fc_t     fc;
     ch_fog_t    fog;
+    ch_wel_t    wel;
     uint32_t    prev_t;                  /* t of the previous good sample */
     uint8_t     have_prev;
     uint8_t     disc;                    /* this good sample was a time discontinuity (shared with Task 5) */
