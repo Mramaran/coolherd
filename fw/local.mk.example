@@ -5,3 +5,11 @@
 
 # Firmware name reported in stat (otherwise ra6e2-0.3, or ra6e2-0.3w with WDT=1).
 # FWNAME := ra6e2-p1
+
+# MQTT broker the firmware connects to (host or IPv4 address from [A-Za-z0-9.-], port 1883). Required: make fw
+# stops with an error while it is unset. Example: the PC's address on the hotspot (not a secret).
+# CH_MQTT_BROKER := 10.20.210.163
+
+# MQTT user name, also the topic prefix (<u>/ch/...); [A-Za-z0-9._-], 1-32 characters. Default coolherd.
+# The password is never written here or anywhere in the repository: it is entered by hand in the module.
+# CH_MQTT_USER := coolherd

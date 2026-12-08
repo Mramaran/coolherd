@@ -1,5 +1,5 @@
-/* Board port: the only layer that includes FSP headers (this header itself does not). Task 11 adds UART
- * and store. */
+/* Board port: the only layer that includes FSP headers (this header itself does not). The store comes with
+ * Task 12. */
 #ifndef PORT_H
 #define PORT_H
 
@@ -31,5 +31,14 @@ uint8_t  bio_wdt_running(void);
 void     sensor_init(void);            /* opens the I2C bus and the driver; blocks for the driver's setup transfers */
 void     sensor_step(uint32_t now_ms);
 int      sensor_read(int16_t *t_c, uint16_t *rh_c);
+
+/* uart.c: SCI9 to the DA16600 (g_uart_wifi). Receive: 512-byte ring filled in uart_callback; a full ring drops
+ * the byte and counts an error. Transmit: uart_write copies up to 320 bytes and starts the driver; it returns 0,
+ * or -1 while the previous write is still going (until UART_EVENT_TX_COMPLETE), when the UART did not open, or
+ * for an empty or too long write. Never blocks. */
+void     uart_init(void);
+uint16_t uart_read(uint8_t *buf, uint16_t cap);
+int      uart_write(const char *bytes, uint16_t len);
+uint32_t uart_errors(void);            /* parity, framing, overrun and break events plus ring overflows */
 
 #endif /* PORT_H */

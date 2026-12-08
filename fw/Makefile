@@ -1,6 +1,10 @@
 # make fw (from the repository root) or make -C fw: the CoolHerd firmware for the BGK-RA6E2 (R7FA6E2BB3CFM).
 #   FWNAME=ra6e2-p1   name reported in stat (default ra6e2-0.3, or ra6e2-0.3w with WDT=1)
 #   WDT=1             keep the generated OFS0 (IWDT auto-start) and also write coolherd-ofs0.srec
+# From fw/local.mk (untracked, see fw/local.mk.example):
+#   CH_MQTT_BROKER    the broker's host or IPv4 address, port 1883; required (no default)
+#   CH_MQTT_USER      the MQTT user name, also the topic prefix <u>/ch/...; default coolherd
+# The MQTT password is never in the build: it is entered by hand in the module (AT+NWMQLI, decision A).
 # Outputs in build/fw/: coolherd.elf, coolherd.map, coolherd-code.srec, [coolherd-ofs0.srec], size.txt.
 
 ROOT    := $(abspath ..)
@@ -9,6 +13,22 @@ B       := $(ROOT)/build/fw
 OBJDIR  := $(B)/obj
 
 -include $(ROOT)/fw/local.mk
+
+CH_MQTT_USER ?= coolherd
+
+# The image always holds the AT layer, so a missing or malformed broker stops the build here instead of giving
+# an image that stays silent (at_init refuses names outside these sets).
+ifneq ($(filter-out clean,$(or $(MAKECMDGOALS),all)),)
+ifeq ($(strip $(CH_MQTT_BROKER)),)
+$(error CH_MQTT_BROKER is not set: copy fw/local.mk.example to fw/local.mk and set the broker's address there)
+endif
+ifneq ($(shell printf '%s' '$(CH_MQTT_BROKER)' | grep -Ex '[A-Za-z0-9.-]{1,64}'),$(CH_MQTT_BROKER))
+$(error CH_MQTT_BROKER '$(CH_MQTT_BROKER)' must be 1-64 characters from [A-Za-z0-9.-])
+endif
+ifneq ($(shell printf '%s' '$(CH_MQTT_USER)' | grep -Ex '[A-Za-z0-9._-]{1,32}'),$(CH_MQTT_USER))
+$(error CH_MQTT_USER '$(CH_MQTT_USER)' must be 1-32 characters from [A-Za-z0-9._-])
+endif
+endif
 
 CROSS   ?= arm-none-eabi-
 CC      := $(CROSS)gcc
@@ -41,7 +61,8 @@ LIBC    := --specs=nano.specs
 PLAN    := -std=c11 -O2 -ffunction-sections -fdata-sections -Wall -Wextra -Wdouble-promotion -ffp-contract=off \
            -I$(ROOT)/core/include -I$(ROOT)/fw/app -I$(ROOT)/fw/port
 
-CFLAGS  := $(TARGET) $(E2CODE) $(E2DEFS) $(PLAN) $(E2INC) $(OFS0_CFLAGS) -DCH_FW_NAME='"$(FWNAME)"'
+CFLAGS  := $(TARGET) $(E2CODE) $(E2DEFS) $(PLAN) $(E2INC) $(OFS0_CFLAGS) -DCH_FW_NAME='"$(FWNAME)"' \
+           -DCH_MQTT_BROKER='"$(CH_MQTT_BROKER)"' -DCH_MQTT_USER='"$(CH_MQTT_USER)"'
 OWNWARN := -Werror
 
 FSP_SRCS := $(shell find $(E2)/ra -name '*.c') $(wildcard $(E2)/ra_gen/*.c) $(E2)/src/hal_warmstart.c
@@ -64,10 +85,11 @@ endif
 .PHONY: all clean FORCE
 all: $(OUTPUTS)
 
-# Rebuild everything when the name or the watchdog variant changes.
+# Rebuild everything when the name, the watchdog variant or the MQTT settings change.
+OPTIONS := FWNAME=$(FWNAME) WDT=$(WDT) CC=$(CC) CH_MQTT_BROKER=$(CH_MQTT_BROKER) CH_MQTT_USER=$(CH_MQTT_USER)
 $(STAMP): FORCE
 	@mkdir -p $(B)
-	@echo "FWNAME=$(FWNAME) WDT=$(WDT) CC=$(CC)" | cmp -s - $@ || echo "FWNAME=$(FWNAME) WDT=$(WDT) CC=$(CC)" > $@
+	@echo "$(OPTIONS)" | cmp -s - $@ || echo "$(OPTIONS)" > $@
 
 $(FSP_OBJS): $(OBJDIR)/%.o: $(ROOT)/%.c $(STAMP) Makefile
 	@mkdir -p $(dir $@)
