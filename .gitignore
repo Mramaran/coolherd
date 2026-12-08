@@ -3,3 +3,6 @@ build/
 /results/
 __pycache__/
 .superpowers/
+fw/local.mk
+fw/secrets.h
+fw/e2/Debug/

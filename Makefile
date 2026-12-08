@@ -3,7 +3,7 @@ CFLAGS  := -std=c11 -O2 -fPIC -ffp-contract=off -Wall -Wextra -Werror -Wdouble-p
 SRCS    := $(wildcard core/*.c)
 LIB     := build/libcoolherd.so
 
-.PHONY: lib fwlib test broker emu dashboard
+.PHONY: lib fwlib fw test broker emu dashboard
 lib: $(LIB)
 
 $(LIB): $(SRCS) $(wildcard core/*.h core/include/*.h)
@@ -18,6 +18,10 @@ fwlib: $(FWLIB)
 $(FWLIB): $(FWSRCS) $(wildcard fw/app/*.h core/include/*.h)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Ifw/app -shared -o $@ $(FWSRCS)
+
+# Board firmware (fw/Makefile): build/fw/coolherd.elf, coolherd-code.srec, size.txt. FWNAME=..., WDT=1.
+fw:
+	$(MAKE) -C fw
 
 test: lib fwlib
 	.venv/bin/pytest -q

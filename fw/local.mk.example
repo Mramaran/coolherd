@@ -1,0 +1,7 @@
+# Copy to fw/local.mk (git-ignored) for settings that belong to this PC only; fw/Makefile includes it.
+
+# Compiler prefix. Default: arm-none-eabi- from PATH (system GCC 14.2.1). To build with e2 studio's GCC 15.3.1:
+# CROSS := $(HOME)/.local/share/renesas/e2_studio/toolchains/gcc_arm/15_3-Rel1/arm-gnu-toolchain-15.3.rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-
+
+# Firmware name reported in stat (otherwise ra6e2-0.3, or ra6e2-0.3w with WDT=1).
+# FWNAME := ra6e2-p1
