@@ -157,26 +157,50 @@ def _fmt_ranges(pq: dict, q: str) -> str:
     return f"{pq[q]['min']:.2f}–{pq[q]['max']:.2f}"
 
 
+def _days(n: int) -> str:
+    return f"{n} day" if n == 1 else f"{n} days"
+
+
+def _edges(best: dict, results: list[dict], rank: dict) -> str:
+    def row(**kv):
+        key = {k: best[k] for k in ("k_surf", "k_mass", "m_fog_l_per_h", "duty")} | kv
+        return next(r for r in results if all(r[k] == v for k, v in key.items()))
+
+    def desc(r):
+        return (f"rank {rank[r['idx']]}, {_days(r['days_inside'])} inside, distance {r['distance']:.3f}")
+
+    axes = (("k_surf", K_SURF, "max"), ("k_mass", K_MASS, "min"), ("m_fog_l_per_h", SPRAY_L_PER_H, "max"))
+    on_edge = []
+    detail = []
+    for name, values, side in axes:
+        edge = max(values) if side == "max" else min(values)
+        if best[name] != edge:
+            continue
+        label = "spray" if name == "m_fog_l_per_h" else name
+        unit = " L/h" if name == "m_fog_l_per_h" else ""
+        on_edge.append(f"{label} ({side} {edge:g}{unit})")
+        inward = sorted(values, reverse=(side == "max"))[1:]
+        steps = [row(**{name: v}) for v in inward]
+        detail.append(f"moving {label} inward from {edge:g} to "
+                      + ", ".join(f"{v:g} gives {desc(r)}" for v, r in zip(inward, steps)))
+    if not on_edge:
+        return "The chosen row is not on the edge of the fixed grid. "
+    return ("The chosen row is on the edge of the fixed grid for " + ", ".join(on_edge)
+            + f" (chosen row: {desc(best)}; " + "; ".join(detail)
+            + "), so the score may still improve beyond those edges; the grid was fixed before the run "
+              "and was not extended. ")
+
+
 def _first_paragraph(best: dict, results: list[dict], pq: dict) -> str:
+    ranked = sorted(results, key=_sort_key)
+    rank = {r["idx"]: i for i, r in enumerate(ranked, 1)}
     duty_eff = effective_duty(best["duty"])
+    n_in = best["days_inside"]
     s = (f"Chosen calibration: k_surf = {best['k_surf']:g}, k_mass = {best['k_mass']:g}, spray "
          f"{best['m_fog_l_per_h']:g} L/h, duty {best['duty']:g} (effective {duty_eff:.3f} after 10 s "
-         f"sampling). With these values {best['days_inside']} of the 7 Raichur days (1–7 May 2022, "
-         f"12:00–16:00 IST means) fall inside all three published ranges of ref [4]; summed distance "
-         f"outside the ranges {best['distance']:.3f} range-widths. ")
-    top = max(r["days_inside"] for r in results)
-    if top == 0:
-        s += "No row of the 180-row grid puts all three quantities inside their ranges on any day. "
-    else:
-        n_top = sum(1 for r in results if r["days_inside"] == top)
-        s += (f"The best any of the 180 grid rows achieves is {top} of 7 days inside all three ranges "
-              f"({n_top} row(s) reach it). ")
-    thi_ok = [r for r in results if _per_quantity(r["days"])["thi_drop"]["inside"] == 7]
-    if thi_ok:
-        s += (f"Of the {len(thi_ok)} grid rows that keep the THI drop inside its range on all 7 days, the "
-              f"most days with cooling inside is "
-              f"{max(_per_quantity(r['days'])['cooling']['inside'] for r in thi_ok)} and the most days with "
-              f"RH rise inside is {max(_per_quantity(r['days'])['rh_rise']['inside'] for r in thi_ok)}. ")
+         f"sampling). With these values {n_in} of the 7 Raichur days (1–7 May 2022, "
+         f"12:00–16:00 IST means) {'falls' if n_in == 1 else 'fall'} inside all three published ranges of "
+         f"ref [4]; summed distance outside the ranges {best['distance']:.3f} range-widths. ")
     misses = []
     for q in TARGETS:
         p = pq[q]
@@ -184,15 +208,45 @@ def _first_paragraph(best: dict, results: list[dict], pq: dict) -> str:
             lo, hi = TARGETS[q]
             parts = []
             if p["above"]:
-                parts.append(f"above the range on {p['above']} day(s)")
+                parts.append(f"above the range on {p['above']} of 7 days")
             if p["below"]:
-                parts.append(f"below the range on {p['below']} day(s)")
-            misses.append(f"{QUANTITY[q]} is {' and '.join(parts)} (daily values "
+                parts.append(f"below the range on {p['below']} of 7 days")
+            misses.append(f"{QUANTITY[q]}, {' and '.join(parts)} (daily values "
                           f"{_fmt_ranges(pq, q)} against {lo:g}–{hi:g})")
-    if misses:
-        s += "For the chosen row, " + "; ".join(misses) + "."
+    if n_in == 7:
+        s += ("By the acceptance criterion of spec section 3.2 (inside all three ranges) the twin is "
+              "accepted: all three quantities are inside their ranges on all 7 days. ")
     else:
-        s += "For the chosen row all three quantities are inside their ranges on all 7 days."
+        s += (f"By the acceptance criterion of spec section 3.2 (inside all three ranges) the twin is not "
+              f"accepted: only {n_in} of 7 days {'is' if n_in == 1 else 'are'} inside all three"
+              f"{', and that day is marginal' if n_in == 1 else ''}. The quantity that misses is "
+              + "; ".join(misses) + ". ")
+    top = max(r["days_inside"] for r in results)
+    if top == 0:
+        s += "No row of the 180-row grid puts all three quantities inside their ranges on any day. "
+    else:
+        n_top = sum(1 for r in results if r["days_inside"] == top)
+        s += (f"The best any of the 180 grid rows achieves is {top} of 7 days inside all three ranges "
+              f"({n_top} {'row reaches' if n_top == 1 else 'rows reach'} it). ")
+    s += _edges(best, results, rank)
+    alt = min(results, key=lambda r: (r["distance"], r["idx"]))
+    if alt["idx"] != best["idx"]:
+        pa = _per_quantity(alt["days"])
+        s += (f"The lowest-distance alternative is rank {rank[alt['idx']]}: k_surf {alt['k_surf']:g}, "
+              f"k_mass {alt['k_mass']:g}, {alt['m_fog_l_per_h']:g} L/h, duty {alt['duty']:g}, distance "
+              f"{alt['distance']:.3f}, with THI drop inside on {pa['thi_drop']['inside']} of 7 days but "
+              f"cooling inside on {pa['cooling']['inside']} and RH rise on {pa['rh_rise']['inside']}. ")
+    thi_ok = [r for r in results if _per_quantity(r["days"])["thi_drop"]["inside"] == 7]
+    if thi_ok:
+        s += (f"Of the {len(thi_ok)} grid rows that keep the THI drop inside its range on all 7 days, the "
+              f"most days with cooling inside is "
+              f"{max(_per_quantity(r['days'])['cooling']['inside'] for r in thi_ok)} and the most days with "
+              f"RH rise inside is {max(_per_quantity(r['days'])['rh_rise']['inside'] for r in thi_ok)}. ")
+    best_case = psychro.thi(39.8, 19.0) - psychro.thi(30.6, 66.0)
+    s += (f"Under this project's THI formula the trial's own best-case endpoints (39.8 °C / 19 % outside, "
+          f"30.6 °C / 66 % inside) give a THI drop of {best_case:.2f}, above the published "
+          f"{TARGETS['thi_drop'][1]:g}, so the three published ranges may not be mutually consistent under "
+          f"this THI definition.")
     return s
 
 
@@ -202,7 +256,7 @@ def _md_table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(out)
 
 
-def _report(results: list[dict], best: dict, step3: list[dict], wall_s: float) -> str:
+def _report(results: list[dict], best: dict, step3: list[dict]) -> str:
     pq = _per_quantity(best["days"])
     ranked = sorted(results, key=_sort_key)
     lines = [LABEL, "", "# Calibration of the shed twin against the published trial ranges", "",
@@ -252,13 +306,14 @@ def _report(results: list[dict], best: dict, step3: list[dict], wall_s: float) -
               "configuration except delta_d (delta_max_d stays 10), seed 1, 7 days from 00:00 IST "
               "1 May 2022. \"Hours with predicted gain ≥ 2\" counts samples with zone ≥ 2 and "
               "gain_d ≥ 20 (spec section 7, risk 2). Fog on-time counts samples with fog = 1 "
-              "(pulses are 6 samples on, 24 off), split by the controller's reason code: fogging "
+              "(pulses nominally 6 samples on, 24 off; pulses cut short when the gate closes still count as "
+              "pulses), split by the controller's reason code: fogging "
               "through the zone 2 gate (delta_d), fogging through the zone 3 gate (delta_max_d = 10), "
               "and probe pulses. All values per day.", ""]
     lines.append(_md_table(
         ["week", "delta_d", "zone 2 or 3 h/day", "hours with predicted gain ≥ 2 h/day", "fog on-time h/day",
          "of which zone 2 gate", "of which zone 3 gate", "of which probe", "of which other",
-         "pulses/day", "heat_load", "water_sprayed_l"],
+         "pulses/day", "heat_load (THI·h above 72 per day)", "water_sprayed_l"],
         [[s["site"], str(s["delta_d"]), f"{s['zone23_h']:.2f}", f"{s['gain2_h']:.2f}", f"{s['fog_h']:.2f}",
           f"{s['fog_gate2_h']:.2f}", f"{s['fog_gate3_h']:.2f}", f"{s['fog_probe_h']:.2f}", f"{s['fog_other_h']:.2f}",
           f"{s['pulses']:.1f}", f"{s['heat_load']:.2f}", f"{s['water_sprayed_l']:.1f}"] for s in step3]))
@@ -271,7 +326,7 @@ def _report(results: list[dict], best: dict, step3: list[dict], wall_s: float) -
                    f"(of which {r20['fog_gate2_h']:.2f} h/day through the zone 2 gate, "
                    f"{r20['fog_gate3_h']:.2f} h/day through the zone 3 gate and "
                    f"{r20['fog_probe_h']:.2f} h/day probe pulses)."),
-              "", f"Calibration wall time on this PC: {wall_s:.0f} s.", ""]
+              ""]
     return "\n".join(lines)
 
 
@@ -311,7 +366,7 @@ def main() -> None:
         f.write("\n")
     os.makedirs(os.path.dirname(MD_PATH), exist_ok=True)
     with open(MD_PATH, "w", encoding="utf-8") as f:
-        f.write(_report(results, best, step3, wall))
+        f.write(_report(results, best, step3))
     _figure(best)
     print(f"{len(results)} grid runs + {len(step3)} controller runs in {wall:.1f} s")
     print(json.dumps({k: best[k] for k in ("k_surf", "k_mass", "m_fog_l_per_h", "duty", "days_inside", "distance")}))
