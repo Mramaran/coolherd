@@ -117,8 +117,14 @@ def main(argv=None) -> int:
         return 2
     b = start(Path(a.dir), a.port, a.ws_port, user, password, a.bind)
     print(f"broker on {a.bind}:{a.port} (MQTT) and {a.bind}:{a.ws_port} (WebSocket); Ctrl-C stops it")
+    def _term(_sig, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _term)
     try:
-        signal.sigwait({signal.SIGINT, signal.SIGTERM}) if hasattr(signal, "sigwait") else b.proc.wait()
+        while b.proc.poll() is None:
+            time.sleep(0.5)
+        print(f"mosquitto exited with {b.proc.returncode}; see {Path(a.dir) / 'mosquitto.log'}", file=sys.stderr)
     except KeyboardInterrupt:
         pass
     finally:
