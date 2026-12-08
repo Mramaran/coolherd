@@ -73,6 +73,8 @@ def _load():
     for name in ("psy_thi", "psy_tw"):
         getattr(lib, name).argtypes = [F, F]
         getattr(lib, name).restype = F
+    lib.zone_next.argtypes = [ctypes.c_uint8, F, F, P(Config)]
+    lib.zone_next.restype = ctypes.c_uint8
     lib.psy_predict.argtypes = [F, F, F, F, P(Pred)]
     lib.psy_predict.restype = None
     return lib

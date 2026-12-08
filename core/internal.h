@@ -37,6 +37,8 @@ struct ch_impl {
     uint8_t     have_prev;
     uint8_t     disc;                    /* this good sample was a time discontinuity (shared with Task 5) */
     uint8_t     in_fault;                /* inside a run of bad samples */
+    uint8_t     zone;                    /* 0..3 */
+    uint8_t     precool;                 /* zone entered on the forecast, air still below its enter level */
 };
 
 #endif

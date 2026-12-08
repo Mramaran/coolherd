@@ -65,6 +65,9 @@ float psy_thi(float t, float rh);
 float psy_tw(float t, float rh);       /* Stull 2011, rh clamped to 5..99 */
 void  psy_predict(float t, float rh, float eps, float mu, psy_pred_t *out);
 
+uint8_t  zone_next(uint8_t zone, float thi_up, float thi_now, const ch_config_t *cfg);
+float    zone_enter_level(const ch_config_t *cfg, uint8_t z);   /* z in 1..3 */
+
 void     ctl_config_default(ch_config_t *cfg);
 uint32_t ctl_state_size(void);                     /* sizeof(ch_state_t) */
 void     ctl_abi_sizes(uint16_t out[3]);           /* sizeof sample, config, out */

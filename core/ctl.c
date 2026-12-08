@@ -105,4 +105,29 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     float thi = psy_thi(t, rh);
     fc_push(&c->fc, thi, local_s, day);
     c->last_fc_d = out->fc_d = round_i16(fc_forecast(&c->fc, thi, local_s) * 10.0f);
+
+    if (c->cfg.ctl == CH_CTL_COOLHERD || c->cfg.ctl == CH_CTL_THI) {
+        float fc = fc_forecast(&c->fc, thi, local_s);
+        float thi_up = thi;
+        if (c->cfg.ctl == CH_CTL_COOLHERD && c->cfg.use_forecast && fc > thi_up)
+            thi_up = fc;
+        uint8_t old = c->zone;
+        uint8_t zn = zone_next(old, thi_up, thi, &c->cfg);
+        if (zn != old) {
+            out->events |= CH_EVT_ZONE;
+            if (zn == 3u)
+                out->events |= CH_EVT_HEAT_SEVERE;
+            c->zone = zn;
+            c->precool = (uint8_t)(zn > old && thi < zone_enter_level(&c->cfg, zn));
+        } else if (c->precool && (zn == 0u || thi >= zone_enter_level(&c->cfg, zn))) {
+            c->precool = 0u;
+        }
+        out->zone = c->zone;
+        out->fan = (uint8_t)(c->zone >= 1u);
+        out->alert = (uint8_t)(c->zone == 3u);
+        uint8_t fog_why = CH_WHY_NONE;   /* Task 5 fills this from the fog decision */
+        if (fog_why == CH_WHY_NONE && c->precool)
+            fog_why = CH_WHY_PRECOOL;
+        out->why = fog_why;
+    }
 }
