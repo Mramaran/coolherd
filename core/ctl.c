@@ -41,6 +41,7 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
     impl(st)->cfg = *cfg;
     impl(st)->eps = (float)cfg->eps0_c / 100.0f;
     impl(st)->mu = (float)cfg->mu0_c / 100.0f;
+    fc_init(&impl(st)->fc);
 }
 
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
@@ -88,5 +89,20 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     c->last_tw_c = out->tw_c = round_i16(psy_tw(t, rh) * 100.0f);
     c->last_thp_d = out->thp_d = round_i16(p.thi2 * 10.0f);
     out->gain_d = round_i16(p.gain * 10.0f);
-    out->fc_d = c->last_fc_d;   /* Task 3 */
+
+    /* Discontinuity rule, evaluated once per good sample; later modules read c->disc. */
+    c->disc = (uint8_t)(c->have_prev && (s->t < c->prev_t || s->t - c->prev_t > CH_GAP_S));
+    c->prev_t = s->t;
+    c->have_prev = 1u;
+    if (c->disc)
+        fc_reset_window(&c->fc);
+
+    int64_t local = (int64_t)s->t + (int64_t)c->cfg.tz_offset_s;
+    if (local < 0)
+        local = 0;
+    uint32_t local_s = (uint32_t)(local % 86400);
+    uint32_t day = (uint32_t)(local / 86400);
+    float thi = psy_thi(t, rh);
+    fc_push(&c->fc, thi, local_s, day);
+    c->last_fc_d = out->fc_d = round_i16(fc_forecast(&c->fc, thi, local_s) * 10.0f);
 }
