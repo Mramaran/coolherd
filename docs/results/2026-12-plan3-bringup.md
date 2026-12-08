@@ -108,3 +108,12 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - Observed: reply `\r\nOK\r\n\r\n+NWMQMSGSND:1\r\n` (23 bytes; first reply byte 40 ms, observed at host polling granularity; 0 UART errors). The subscriber printed `coolherd/ch/stat <payload>`, equal to the 200 characters sent (1 of 1 lines matched exactly).
 - Result: **PASS** (plain publish). The module answers a publish with `OK` and then a `+NWMQMSGSND:1` line. Evidence: `host/tests/fixtures/da16600/m4_publish200.txt`, `build/m4_sub.log` (SHA-256 a933889c8eda50124305c0d0456ded27f6ee4ed6429e09f6fcfe7e5b27a059e2).
 - Retain form: waiting for the AT+NWMQMSG / AT+NWMQWILL syntax from UM-WI-003 (the person has the manual).
+
+## M6 (outbound half) — 50 publishes of 171 characters
+
+- Date: 2026-12-08. Gate: none (covered by the Step 4 yes; same command as M4). Subscriber as in M4 (`build/m4_sub.log`).
+- Run 1, as the plan words it ("one command per reply"): `at_console.py --script build/m6_script.txt`, 50 lines `AT+NWMQMSG=n=NN;<166 characters>,coolherd/ch/tel`, the next command sent as soon as the `OK` line was complete. Observed: every publish answered `OK` within about 40 ms (host polling granularity); the 50 took 2.4 s in all; only **18** `+NWMQMSGSND:1` lines arrived in the run, and the subscriber received **19 of 50** (n=01, 04, 06, … — roughly every second or third; the rest missing). 0 UART errors. **FAIL**.
+- Run 2, the design's remedy for this failure ("slow the queue"): the same 50 commands, one `at_console.py` call each with a 1 s collection window (about 1.5 s per command, 73 s in all). Observed: **50** `+NWMQMSGSND:1` lines, one per publish, each within the 1 s window; the subscriber received **all 50, equal and in order**. **PASS**.
+- Reading: `OK` to `AT+NWMQMSG` only means the command was taken; `+NWMQMSGSND:1` follows when the message was sent. A publish sent before the previous `+NWMQMSGSND:1` can be lost silently. The time from `OK` to `+NWMQMSGSND:1` was not resolved (only "within 1 s"). Consequence for Task 5: after a publish, wait for `+NWMQMSGSND:1` (with a timeout), not for `OK` and not for a fixed 300 ms.
+- Evidence: `build/m6_script.txt` (SHA-256 e42a61c1…1688), `build/m6_replies.txt` (3bd68d63…8789; copied to `host/tests/fixtures/da16600/m6_publish_burst_replies.txt`), `build/m6b_replies.log` (0243a5ff…4550), `build/m4_sub.log` (aa497103…49dd).
+- Inbound half (500 lines at 5 per second from the PC) not run yet.
