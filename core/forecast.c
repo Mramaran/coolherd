@@ -59,8 +59,8 @@ void fc_push(ch_fc_t *fc, float thi, uint32_t local_s, uint32_t day)
         fc->hour_n++;
 
     fc->min_sum += thi;
-    if (++fc->min_n == 6u) {
-        float m = fc->min_sum / 6.0f;
+    if (++fc->min_n == CH_SAMPLES_PER_MIN) {
+        float m = fc->min_sum / (float)CH_SAMPLES_PER_MIN;
         fc->min_sum = 0.0f;
         fc->min_n = 0u;
         if (fc->n_means == CH_FC_MEANS) {
@@ -106,7 +106,7 @@ float fc_forecast(const ch_fc_t *fc, float thi_now, uint32_t local_s)
 {
     float sl = slope(fc);
     if (fc->prof_days < 2u)
-        return thi_now + sl * 30.0f;
-    return thi_now + 0.5f * sl * 30.0f
-         + 0.5f * (profile(fc, local_s + 1800u) - profile(fc, local_s));
+        return thi_now + sl * (float)CH_FC_HORIZON_MIN;
+    return thi_now + 0.5f * sl * (float)CH_FC_HORIZON_MIN
+         + 0.5f * (profile(fc, local_s + CH_FC_HORIZON_MIN * 60u) - profile(fc, local_s));
 }

@@ -1,4 +1,5 @@
 #include "coolherd.h"
+#include "internal.h"
 
 static float enter_level(const ch_config_t *cfg, uint8_t z)
 {
@@ -10,7 +11,10 @@ static float leave_level(const ch_config_t *cfg, uint8_t z)
     return (float)(cfg->thr_d[z - 1u] - cfg->hyst_d) / 10.0f;
 }
 
-float zone_enter_level(const ch_config_t *cfg, uint8_t z) { return enter_level(cfg, z); }
+float zone_enter_level(const ch_config_t *cfg, uint8_t z)
+{
+    return enter_level(cfg, (uint8_t)(z < 1u ? 1u : (z > 3u ? 3u : z)));
+}
 
 uint8_t zone_next(uint8_t zone, float thi_up, float thi_now, const ch_config_t *cfg)
 {

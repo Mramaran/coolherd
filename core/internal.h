@@ -2,11 +2,14 @@
 #define COOLHERD_INTERNAL_H
 #include "coolherd.h"
 
-#define CH_FC_MEANS     30u    /* one-minute means kept */
 #define CH_FC_MIN_HOUR  180u   /* samples an hour needs before it updates the profile */
 #define CH_WELFARE_THI_BASE    72.0f  /* spec 4: THI-hours count THI above 72, fixed, not the zone threshold */
 #define CH_WELFARE_THI_SEVERE  84.0f  /* spec 4: severe-day THI, fixed */
 #define PSY_GAMMA       0.06707715f   /* psychrometer constant, 0.000662 * 101.325 kPa/K */
+
+/* THI at which zone z is entered: thr_d[z-1] + hyst_d. z is clamped to 1..3, so z = 0 returns the
+   zone-1 level and z > 3 the zone-3 level; callers pass the zone being entered. */
+float zone_enter_level(const ch_config_t *cfg, uint8_t z);
 
 /* Forecast state: window of one-minute means plus the learned daily profile. */
 typedef struct {

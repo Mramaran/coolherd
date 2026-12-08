@@ -1,3 +1,5 @@
+import ctypes
+
 import pytest
 from host import coolherd_ffi as ch
 from host.tests.util import at, hold, feed
@@ -55,4 +57,14 @@ def test_second_fault_run_raises_the_events_again():
                             (2000, 5000), (6001, 5000), (6001, 5000)])
     assert [o.events & both == both for o in outs] == [False, True, False, False, True, False]
     assert [o.fault for o in outs] == [0, 1, 1, 0, 1, 1]
+
+
+def test_zone_enter_level_is_guarded():
+    f = ch.lib.zone_enter_level
+    f.argtypes = [ctypes.POINTER(ch.Config), ctypes.c_uint8]
+    f.restype = ctypes.c_float
+    c = ch.config_default()
+    assert f(c, 1) == pytest.approx(73.0) and f(c, 3) == pytest.approx(85.0)
+    assert f(c, 0) == pytest.approx(73.0)                       # clamped to zone 1
+    assert f(c, 7) == pytest.approx(85.0)                       # clamped to zone 3
 

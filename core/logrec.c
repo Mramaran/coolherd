@@ -55,13 +55,13 @@ static uint32_t finish(const ch_log_t *l)
     } else {
         fault = 1u;
     }
-    uint32_t fan_min = ((uint32_t)l->fan_n + 3u) / 6u;
+    uint32_t fan_min = ((uint32_t)l->fan_n + CH_SAMPLES_PER_MIN / 2u) / CH_SAMPLES_PER_MIN;
     return logrec_pack(tm, tx, rm, (uint8_t)(fan_min > 15u ? 15u : fan_min), l->fog_n, fault);
 }
 
 void log_step(ch_log_t *l, const ch_sample_t *s, int bad, float thi, ch_out_t *out)
 {
-    uint32_t slot = s->t / 900u;
+    uint32_t slot = s->t / CH_SLOT_S;
     if (l->active && slot != l->slot) {
         out->log_ready = 1u;
         out->log_slot = l->slot;
