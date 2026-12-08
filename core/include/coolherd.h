@@ -81,4 +81,21 @@ typedef struct { float thi_mean, thi_max, rh_mean; uint8_t fan_min, fog_pulses, 
 uint32_t logrec_pack(float thi_mean, float thi_max, float rh_mean, uint8_t fan_min, uint8_t fog_pulses, uint8_t fault);
 void     logrec_unpack(uint32_t rec, ch_logrec_t *out);
 uint32_t loghdr_pack(uint32_t slot, uint8_t synced, uint8_t sim);
+
+/* Spec 3.3 "MQTT topics": downlink parser and uplink formatters. Payloads carry no commas or quotes. */
+#define CH_LINE_MAX 160u
+enum { CH_MSG_BAD = 0, CH_MSG_SAMPLE = 1, CH_MSG_CMD = 2, CH_MSG_ACK = 3 };
+enum { CH_SRC_REAL = 0, CH_SRC_SIM = 1, CH_SRC_DEMO = 2 };
+enum { CH_CMD_SRC = 1 << 0, CH_CMD_CTL = 1 << 1, CH_CMD_TIME = 1 << 2, CH_CMD_THR = 1 << 3,
+       CH_CMD_DELTA = 1 << 4, CH_CMD_RESET = 1 << 5, CH_CMD_LEARN = 1 << 6, CH_CMD_PERSIST = 1 << 7,
+       CH_CMD_SYNC = 1 << 8, CH_CMD_FAULT = 1 << 9, CH_CMD_HANG = 1 << 10 };
+typedef struct { uint32_t time; uint16_t present; int16_t thr_d[3]; int16_t delta_d;
+                 uint8_t src, ctl, learn, persist; } ch_cmd_t;
+typedef struct { ch_sample_t sample; ch_cmd_t cmd; uint32_t ack_seq; uint8_t type; } ch_msg_t;
+
+uint8_t proto_parse(const char *line, ch_msg_t *msg);
+int proto_format_tel(char *buf, uint16_t cap, const ch_sample_t *s, const ch_out_t *o, char src, char ctl);
+int proto_format_evt(char *buf, uint16_t cap, uint32_t t, char src, const char *code, int16_t thi_d, int16_t gain_d);
+int proto_format_log(char *buf, uint16_t cap, uint32_t seq, uint32_t hdr, const uint32_t *rec, uint8_t nrec);
+uint16_t proto_abi_size(void);          /* sizeof(ch_msg_t) */
 #endif

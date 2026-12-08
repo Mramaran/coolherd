@@ -48,6 +48,33 @@ class LogRec(ctypes.Structure):
                 ("written", ctypes.c_uint8)]
 
 
+class Cmd(ctypes.Structure):
+    _fields_ = [("time", ctypes.c_uint32), ("present", ctypes.c_uint16),
+                ("thr_d", ctypes.c_int16 * 3), ("delta_d", ctypes.c_int16),
+                ("src", ctypes.c_uint8), ("ctl", ctypes.c_uint8),
+                ("learn", ctypes.c_uint8), ("persist", ctypes.c_uint8)]
+
+
+class Msg(ctypes.Structure):
+    _fields_ = [("sample", Sample), ("cmd", Cmd),
+                ("ack_seq", ctypes.c_uint32), ("type", ctypes.c_uint8)]
+
+
+LINE_MAX = 160
+MSG_BAD, MSG_SAMPLE, MSG_CMD, MSG_ACK = range(4)
+SRC_REAL, SRC_SIM, SRC_DEMO = range(3)
+CMD_SRC = 1 << 0
+CMD_CTL = 1 << 1
+CMD_TIME = 1 << 2
+CMD_THR = 1 << 3
+CMD_DELTA = 1 << 4
+CMD_RESET = 1 << 5
+CMD_LEARN = 1 << 6
+CMD_PERSIST = 1 << 7
+CMD_SYNC = 1 << 8
+CMD_FAULT = 1 << 9
+CMD_HANG = 1 << 10
+
 CTL_COOLHERD, CTL_TIMER, CTL_THERMO, CTL_THI = range(4)
 WHY_NONE, WHY_FOGGING, WHY_BLOCKED, WHY_OFF_PHASE, WHY_PROBE, WHY_FAILSAFE, WHY_PRECOOL = range(7)
 EVT_ZONE = 1 << 0
@@ -91,6 +118,19 @@ def _load():
     lib.zone_next.restype = ctypes.c_uint8
     lib.psy_predict.argtypes = [F, F, F, F, P(Pred)]
     lib.psy_predict.restype = None
+    lib.proto_parse.argtypes = [ctypes.c_char_p, P(Msg)]
+    lib.proto_parse.restype = ctypes.c_uint8
+    lib.proto_format_tel.argtypes = [ctypes.c_char_p, ctypes.c_uint16, P(Sample), P(Out),
+                                     ctypes.c_char, ctypes.c_char]
+    lib.proto_format_tel.restype = ctypes.c_int
+    lib.proto_format_evt.argtypes = [ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint32,
+                                     ctypes.c_char, ctypes.c_char_p, ctypes.c_int16, ctypes.c_int16]
+    lib.proto_format_evt.restype = ctypes.c_int
+    lib.proto_format_log.argtypes = [ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint32,
+                                     ctypes.c_uint32, P(ctypes.c_uint32), ctypes.c_uint8]
+    lib.proto_format_log.restype = ctypes.c_int
+    lib.proto_abi_size.argtypes = []
+    lib.proto_abi_size.restype = ctypes.c_uint16
     return lib
 
 

@@ -15,3 +15,6 @@ def test_defaults():
     assert list(c.thr_d) == [720, 780, 840]
     assert (c.hyst_d, c.delta_d, c.delta_max_d) == (10, 20, 10)
     assert (c.eps0_c, c.mu0_c, c.severe_thih_d, c.tz_offset_s) == (50, 100, 1000, 19800)
+
+def test_msg_size_matches_c():
+    assert ch.lib.proto_abi_size() == ctypes.sizeof(ch.Msg)
