@@ -108,39 +108,48 @@ class JLink:
 
 
 class Redactor:
-    """Replaces secret values by <redacted> in a byte stream, holding back a possible partial match."""
+    """One scrubbing rule for everything the tool prints or saves.
+
+    A full occurrence of a secret becomes <redacted>. A tail of the output that is the start of a
+    longer secret (length >= 1, shorter than that secret) becomes <redacted-partial> at the end
+    of the stream; in streaming use it is held back until more bytes decide it.
+    """
 
     def __init__(self, secrets: dict[str, str]) -> None:
         self.vals = sorted((v.encode() for v in secrets.values() if v), key=len, reverse=True)
-        self.hold = max((len(v) for v in self.vals), default=1) - 1
-        self.buf = b""
+        self.pat = re.compile(b"|".join(re.escape(v) for v in self.vals)) if self.vals else None
+        self.buf = b""      # raw bytes held back: a possible secret start
+
+    def _scrub(self, raw: bytes, final: bool) -> tuple[bytes, bytes]:
+        if not self.vals:
+            return raw, b""
+        k = 0
+        for v in self.vals:
+            for n in range(min(len(v) - 1, len(raw)), k, -1):
+                if raw.endswith(v[:n]):
+                    k = n
+                    break
+        t = len(raw) - k
+        for m in self.pat.finditer(raw):
+            if m.start() < t < m.end():
+                t = m.start()
+        out = self.pat.sub(b"<redacted>", raw[:t])
+        if t == len(raw):
+            return out, b""
+        if final:
+            return out + b"<redacted-partial>", b""
+        return out, raw[t:]
 
     def whole(self, data: bytes) -> bytes:
-        for v in self.vals:
-            data = data.replace(v, b"<redacted>")
-        return data
-
-    def feed(self, data: bytes) -> bytes:
-        self.buf = self.whole(self.buf + data)
-        cut = max(len(self.buf) - self.hold, 0)
-        out, self.buf = self.buf[:cut], self.buf[cut:]
-        return out
+        return self._scrub(data, True)[0]
 
     def feed_exact(self, data: bytes) -> bytes:
-        """Like feed, but holds back only a suffix that is a proper prefix of a secret."""
-        buf = self.whole(self.buf + data)
-        keep = 0
-        for v in self.vals:
-            for k in range(min(len(v) - 1, len(buf)), keep, -1):
-                if buf.endswith(v[:k]):
-                    keep = k
-                    break
-        cut = len(buf) - keep
-        out, self.buf = buf[:cut], buf[cut:]
+        out, self.buf = self._scrub(self.buf + data, False)
         return out
 
     def flush(self) -> bytes:
-        out, self.buf = self.whole(self.buf), b""
+        out = self._scrub(self.buf, True)[0]
+        self.buf = b""
         return out
 
 
@@ -263,6 +272,14 @@ def main() -> int:
     red = Redactor(secrets)
 
     dirty = False       # cmd field may still hold a secret
+    wipe_failed = False
+
+    def wipe() -> None:
+        nonlocal wipe_failed
+        if not con.wipe_cmd():
+            wipe_failed = True
+            print("WARNING: cmd_flag never cleared, so the command field in SRAM may still hold a secret",
+                  file=sys.stderr)
 
     def prepare(tmpl: str) -> tuple[bytes, str]:
         nonlocal dirty
@@ -299,7 +316,7 @@ def main() -> int:
                     t0, reply_done, a.script_timeout)
                 saved += reply
                 if dirty:
-                    con.wipe_cmd()
+                    wipe()
                 tt = f"{stopped * 1000:.0f} ms" if stopped is not None else f"no OK/ERROR in {a.script_timeout * 1000:.0f} ms"
                 ft = f"{first * 1000:.0f} ms" if first is not None else "none"
                 print(f"> {shown}\n  {len(reply)} bytes, to OK/ERROR: {tt}, first byte: {ft} ({GRAN}), "
@@ -317,7 +334,7 @@ def main() -> int:
                 cmd, shown = prepare(a.command)
                 con.send(cmd)
                 if dirty:
-                    con.wipe_cmd()
+                    wipe()
                 print(f"> {shown}")
             if a.pulse:
                 jl.write32(BASE + OFF_PULSE_FLAG, 1)
@@ -343,7 +360,7 @@ def main() -> int:
                 cmd, shown = prepare(a.command)
                 t0 = con.send(cmd)
                 if dirty:
-                    con.wipe_cmd()
+                    wipe()
             else:
                 shown, t0 = "(no command)", time.monotonic()
             reply = b""
@@ -387,12 +404,12 @@ def main() -> int:
     finally:
         if con is not None and dirty:
             try:
-                con.wipe_cmd()
+                wipe()
             except Exception:
-                pass
+                wipe_failed = True
         if jl is not None:
             jl.close()
-    return 0
+    return 1 if wipe_failed else 0
 
 
 if __name__ == "__main__":
