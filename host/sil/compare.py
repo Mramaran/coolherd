@@ -47,15 +47,28 @@ def _thi_only(cfg):
     cfg.ctl = ch.CTL_THI
 
 
+# The CoolHerd variants pin the pre-registered gate (Δ = 2 in zone 2, 1.0 in zone 3) so that this
+# comparison and the season study built on VARIANTS stay as pre-registered; the shipped default
+# became 10 / 10 post hoc on 2026-12-08 (see host/sil/delta_choice.py).
+PREREG_DELTA_D, PREREG_DELTA_MAX_D = 20, 10
+
+
+def _prereg_gate(cfg):
+    cfg.delta_d = PREREG_DELTA_D
+    cfg.delta_max_d = PREREG_DELTA_MAX_D
+
+
 def _coolherd(cfg):
-    pass
+    _prereg_gate(cfg)
 
 
 def _coolherd_no_forecast(cfg):
+    _prereg_gate(cfg)
     cfg.use_forecast = 0
 
 
 def _coolherd_fixed_model(cfg):
+    _prereg_gate(cfg)
     cfg.learn = 0
 
 
