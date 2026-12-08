@@ -1,0 +1,9 @@
+{
+  "label": "SIL: same C source on PC, shed simulated",
+  "k_surf": 0.004,
+  "k_mass": 1.0,
+  "m_fog_l_per_h": 144.0,
+  "duty": 0.5,
+  "days_inside": 1,
+  "distance": 2.1986012721417114
+}
