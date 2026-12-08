@@ -61,5 +61,7 @@ def test_press_straight_after_init_without_a_released_sample_does_not_fire():
     assert run(new(), "1" * 40) == [0] * 40
 
 def test_time_wraps_at_32_bits():
-    r = run(new(), "00" + "1" * 30, t0=0xFFFFF000)
+    # t0 = 2^32 - 1024: stable at idx 3 (t0+300, before the wrap), the wrap falls between idx 10 (t0+1000) and
+    # idx 11 (t0+1100 = 76), and the fire at idx 23 (t0+2300 = 1276) is after it
+    r = run(new(), "00" + "1" * 30, t0=0xFFFFFC00)
     assert sum(r) == 1 and r.index(1) == 23
