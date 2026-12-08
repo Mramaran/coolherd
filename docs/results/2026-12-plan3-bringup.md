@@ -100,3 +100,11 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - Result so far: Wi-Fi join **PASS** (`+WFJAP:1`, an address, the broker sees TCP connections from 10.20.210.222). MQTT connect **FAIL: not authorised** — the login the module holds does not match the broker's account. Whether the user name or the password differs is not known (the module's login was not read back, because the query could print the password). Stopped for the person's decision.
 - Follow-up (with the person's yes): `echo "user=[$COOLHERD_MQTT_USER]"` in the terminal that had sent command 7 printed `user=[]`, so the module had been given an empty user name. The person re-sent `AT+NWMQLI=coolherd,<redacted>` (password at a getpass prompt) → `OK`. Then `AT+NWMQCL=0` → `OK`, `AT+NWMQCL=1` → `OK`, and the first `AT+NWMQCL=?` 1 s later → **`+NWMQCL:1`**. Broker log: `New client connected from 10.20.210.222:37720 as coolherd-ra6e2 (p2, c0, k60, u'coolherd').` — MQTT 3.1.1, clean session off, keep-alive 60 s, user `coolherd`.
 - Result: **M3 PASS** (`+WFJAP:1`, an address, `+NWMQCL:1`, and the broker shows the client connecting). Evidence: the m3 fixtures and `build/broker/mosquitto.log`. Keep-alive 60 s sets M5's window: `offline` expected within 120 s.
+
+## M4 — publish (first use of AT+NWMQMSG; covered by the Step 4 yes)
+
+- Date: 2026-12-08. Subscriber (person's terminal): `mosquitto_sub -h 127.0.0.1 -u coolherd -P <redacted> -t "coolherd/ch/#" -v | tee build/m4_sub.log`.
+- Done: `AT+NWMQMSG=<200 characters from [A-Za-z0-9=;:._-]>,coolherd/ch/stat` (payload in `build/m4_payload.txt`).
+- Observed: reply `\r\nOK\r\n\r\n+NWMQMSGSND:1\r\n` (23 bytes; first reply byte 40 ms, observed at host polling granularity; 0 UART errors). The subscriber printed `coolherd/ch/stat <payload>`, equal to the 200 characters sent (1 of 1 lines matched exactly).
+- Result: **PASS** (plain publish). The module answers a publish with `OK` and then a `+NWMQMSGSND:1` line. Evidence: `host/tests/fixtures/da16600/m4_publish200.txt`, `build/m4_sub.log` (SHA-256 a933889c8eda50124305c0d0456ded27f6ee4ed6429e09f6fcfe7e5b27a059e2).
+- Retain form: waiting for the AT+NWMQMSG / AT+NWMQWILL syntax from UM-WI-003 (the person has the manual).
