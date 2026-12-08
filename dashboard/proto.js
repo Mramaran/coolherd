@@ -1,0 +1,75 @@
+// Pure functions for the dashboard: no imports, no DOM. Tested with node --test (dashboard/test/).
+
+export const EVENT_BITS = ['ZONE', 'FOG_BLOCKED', 'HEAT_SEVERE', 'SENSOR_FAULT', 'FAILSAFE_ON', 'NIGHT_NO_RECOVERY', 'YIELD_ADVISORY'];
+export const STALE_MS = 30000;
+
+const LINE_RE = /^[A-Za-z0-9=;:._-]+$/;
+const INT_RE = /^-?[0-9]+$/;
+
+// {key: value}, or null for an empty line, a bad character, an empty field, a field without '=' or a repeated key.
+export function parseLine(line) {
+  if (typeof line !== 'string' || !LINE_RE.test(line)) return null;
+  const out = {};
+  for (const field of line.split(';')) {
+    const eq = field.indexOf('=');
+    if (eq <= 0) return null;
+    const key = field.slice(0, eq);
+    if (Object.prototype.hasOwnProperty.call(out, key)) return null;
+    out[key] = field.slice(eq + 1);
+  }
+  return out;
+}
+
+const TEL_INTS = ['n', 't', 'T', 'H', 'thi', 'tw', 'thp', 'fc', 'z', 'fan', 'fog', 'why', 'eps', 'mu', 'flt', 'g', 'ev'];
+
+export function telView(kv) {
+  if (!kv || typeof kv.src !== 'string' || typeof kv.ctl !== 'string') return null;
+  const v = {};
+  for (const k of TEL_INTS) {
+    if (typeof kv[k] !== 'string' || !INT_RE.test(kv[k])) return null;
+    v[k] = Number(kv[k]);
+  }
+  return {
+    n: v.n, t: v.t, src: kv.src, ctl: kv.ctl,
+    tC: v.T / 100, rh: v.H / 100, thi: v.thi / 10, twC: v.tw / 100, thp: v.thp / 10, fc: v.fc / 10,
+    zone: v.z, fan: v.fan === 1, fog: v.fog === 1, why: v.why, eps: v.eps / 100, mu: v.mu / 100,
+    fault: v.flt === 1, gain: v.g / 10, events: EVENT_BITS.filter((_, i) => (v.ev >> i) & 1),
+  };
+}
+
+export function statView(kv) {
+  if (!kv) return null;
+  for (const k of ['fw', 'src', 'ctl', 'thr', 'delta', 'ts']) if (typeof kv[k] !== 'string') return null;
+  const thr = kv.thr.split(':');
+  if (thr.length !== 3 || !thr.every((x) => INT_RE.test(x)) || !INT_RE.test(kv.delta)) return null;
+  return { fw: kv.fw, src: kv.src, ctl: kv.ctl, thr: thr.map(Number), delta: Number(kv.delta) / 10, ts: kv.ts === '1' };
+}
+
+export function banner(fw, src) {
+  const emu = typeof fw === 'string' && fw.length > 4 && fw.startsWith('emu-');
+  const board = typeof fw === 'string' && fw.length > 6 && fw.startsWith('ra6e2-');
+  if (emu && src === 'S') return 'SIMULATED SHED · CONTROLLER EMULATED ON PC';
+  if (board && src === 'S') return 'SIMULATED SHED · REAL CONTROLLER';
+  if (board && src === 'R') return 'REAL SENSOR · REAL CONTROLLER';
+  if (emu && src === 'R') return 'EMULATOR · NO SENSOR';
+  return 'UNKNOWN DEVICE · DO NOT USE THESE VALUES';
+}
+
+export function text(strings, lang, key, vars) {
+  const langs = (strings && strings.languages) || {};
+  const known = Object.prototype.hasOwnProperty.call(langs, lang);
+  const use = known ? lang : 'en';
+  const entry = strings && strings.text && strings.text[key];
+  if (!entry || typeof entry[use] !== 'string') return { text: key, draft: false };
+  const out = entry[use].replace(/\{([a-z]+)\}/g, (m, name) =>
+    vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m);
+  return { text: out, draft: known ? langs[lang].reviewed === false : false };
+}
+
+export function isStale(lastMs, nowMs) {
+  return nowMs - lastMs > STALE_MS;
+}
+
+export function dayToDate(day) {
+  return new Date(day * 86400000).toISOString().slice(0, 10);
+}

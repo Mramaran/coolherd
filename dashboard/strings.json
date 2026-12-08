@@ -1,0 +1,138 @@
+{
+  "languages": {
+    "en": {
+      "name": "English",
+      "reviewed": true
+    },
+    "ta": {
+      "name": "தமிழ்",
+      "reviewed": false
+    },
+    "hi": {
+      "name": "हिन्दी",
+      "reviewed": false
+    }
+  },
+  "text": {
+    "evt.ZONE": {
+      "en": "Heat zone changed",
+      "ta": "வெப்ப மண்டலம் மாறியது",
+      "hi": "ताप क्षेत्र बदला"
+    },
+    "evt.FOG_BLOCKED": {
+      "en": "Fog refused: the air cannot take enough water",
+      "ta": "பனித்தெளிப்பு நிறுத்தப்பட்டது: காற்றால் போதுமான நீரை ஏற்க முடியாது",
+      "hi": "फॉगिंग रोकी गई: हवा पर्याप्त पानी नहीं ले सकती"
+    },
+    "evt.HEAT_SEVERE": {
+      "en": "Severe heat stress: THI 84 or above",
+      "ta": "கடும் வெப்ப அழுத்தம்: THI 84 அல்லது அதற்கு மேல்",
+      "hi": "गंभीर ताप तनाव: THI 84 या अधिक"
+    },
+    "evt.SENSOR_FAULT": {
+      "en": "Sensor fault",
+      "ta": "உணரி பழுது",
+      "hi": "सेंसर में खराबी"
+    },
+    "evt.FAILSAFE_ON": {
+      "en": "Fail-safe: fans forced on",
+      "ta": "பாதுகாப்பு நிலை: மின்விசிறிகள் இயக்கப்பட்டன",
+      "hi": "सुरक्षा स्थिति: पंखे चालू किए गए"
+    },
+    "evt.SIM_TIMEOUT": {
+      "en": "Simulator stopped: back to the real sensor",
+      "ta": "சிமுலேட்டர் நின்றது: உண்மையான உணரிக்குத் திரும்பியது",
+      "hi": "सिम्युलेटर रुका: असली सेंसर पर वापसी"
+    },
+    "evt.NIGHT_NO_RECOVERY": {
+      "en": "No night-time recovery: the shed stayed hot overnight",
+      "ta": "இரவில் குளிர்ச்சி கிடைக்கவில்லை: கொட்டகை இரவு முழுவதும் சூடாகவே இருந்தது",
+      "hi": "रात में राहत नहीं: शेड रात भर गर्म रहा"
+    },
+    "evt.YIELD_ADVISORY": {
+      "en": "Severe heat day: milk yield may fall around {date}",
+      "ta": "கடும் வெப்ப நாள்: {date} அளவில் பால் உற்பத்தி குறையலாம்",
+      "hi": "गंभीर गर्मी का दिन: {date} के आसपास दूध उत्पादन घट सकता है"
+    },
+    "evt.BOOT": {
+      "en": "Controller started",
+      "ta": "கட்டுப்படுத்தி தொடங்கியது",
+      "hi": "कंट्रोलर शुरू हुआ"
+    },
+    "evt.WDT_RESET": {
+      "en": "Controller restarted by the watchdog",
+      "ta": "கண்காணிப்பு நேரக்கருவி கட்டுப்படுத்தியை மறுதொடக்கம் செய்தது",
+      "hi": "वॉचडॉग ने कंट्रोलर को दोबारा शुरू किया"
+    },
+    "evt.SYNC_DONE": {
+      "en": "Log upload complete",
+      "ta": "பதிவு பதிவேற்றம் முடிந்தது",
+      "hi": "लॉग अपलोड पूरा"
+    },
+    "why.0": {
+      "en": "No fog needed",
+      "ta": "பனித்தெளிப்பு தேவையில்லை",
+      "hi": "फॉगिंग की ज़रूरत नहीं"
+    },
+    "why.1": {
+      "en": "Fogging",
+      "ta": "பனித்தெளிப்பு நடக்கிறது",
+      "hi": "फॉगिंग चालू"
+    },
+    "why.2": {
+      "en": "Fog refused: predicted gain below the limit",
+      "ta": "பனித்தெளிப்பு மறுக்கப்பட்டது: எதிர்பார்க்கும் பயன் வரம்புக்குக் கீழ்",
+      "hi": "फॉगिंग अस्वीकृत: अनुमानित लाभ सीमा से कम"
+    },
+    "why.3": {
+      "en": "Pause between fog pulses",
+      "ta": "தெளிப்புகளுக்கு இடையே இடைவேளை",
+      "hi": "दो फुहारों के बीच विराम"
+    },
+    "why.4": {
+      "en": "Test pulse to re-learn the shed",
+      "ta": "கொட்டகையை மீண்டும் கற்க சோதனைத் தெளிப்பு",
+      "hi": "शेड को दोबारा सीखने के लिए परीक्षण फुहार"
+    },
+    "why.5": {
+      "en": "Fail-safe",
+      "ta": "பாதுகாப்பு நிலை",
+      "hi": "सुरक्षा स्थिति"
+    },
+    "why.6": {
+      "en": "Pre-cooling on the forecast",
+      "ta": "முன்னறிவிப்பின்படி முன்கூட்டியே குளிர்வித்தல்",
+      "hi": "पूर्वानुमान पर पहले से ठंडा करना"
+    },
+    "ui.fan_on": {
+      "en": "Fans ON",
+      "ta": "மின்விசிறிகள் இயக்கத்தில்",
+      "hi": "पंखे चालू"
+    },
+    "ui.fan_off": {
+      "en": "Fans OFF",
+      "ta": "மின்விசிறிகள் நிறுத்தத்தில்",
+      "hi": "पंखे बंद"
+    },
+    "ui.zone": {
+      "en": "Zone",
+      "ta": "மண்டலம்",
+      "hi": "क्षेत्र"
+    },
+    "ui.online": {
+      "en": "online",
+      "ta": "இணைப்பில்",
+      "hi": "ऑनलाइन"
+    },
+    "ui.offline": {
+      "en": "offline",
+      "ta": "இணைப்பில்லை",
+      "hi": "ऑफ़लाइन"
+    },
+    "ui.draft": {
+      "en": "draft translation",
+      "ta": "வரைவு மொழிபெயர்ப்பு",
+      "hi": "मसौदा अनुवाद"
+    }
+  }
+}

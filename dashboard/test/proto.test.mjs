@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as p from '../proto.js';
+
+const SPEC = 'n=4320;t=1651386600;src=S;ctl=C;T=3300;H=8000;thi=877;tw=3001;thp=869;fc=881;z=3;fan=1;fog=0;why=2;eps=61;mu=140;flt=0;g=8;ev=2';
+const strings = JSON.parse(readFileSync(new URL('../strings.json', import.meta.url)));
+
+test('parseLine', () => {
+  assert.deepEqual(p.parseLine('n=1;src=S;T=-250'), { n: '1', src: 'S', T: '-250' });
+  for (const bad of ['', 'n', 'n=1;;t=2', 'n=1;n=2', 'n="1"', 'n=1,t=2', 'n=<b>']) assert.equal(p.parseLine(bad), null);
+});
+test('telView scales the integers', () => {
+  const v = p.telView(p.parseLine(SPEC));
+  assert.deepEqual([v.n, v.t, v.src, v.ctl, v.tC, v.rh, v.thi, v.twC, v.thp, v.fc], [4320, 1651386600, 'S', 'C', 33, 80, 87.7, 30.01, 86.9, 88.1]);
+  assert.deepEqual([v.zone, v.fan, v.fog, v.why, v.eps, v.mu, v.fault, v.gain, v.events], [3, true, false, 2, 0.61, 1.4, false, 0.8, ['FOG_BLOCKED']]);
+});
+test('telView refuses incomplete or non-numeric telemetry', () => {
+  assert.equal(p.telView(p.parseLine(SPEC.replace(';ev=2', ''))), null);
+  assert.equal(p.telView(p.parseLine(SPEC.replace('T=3300', 'T=hot'))), null);
+  assert.equal(p.telView(null), null);
+});
+test('statView', () => {
+  const s = p.statView(p.parseLine('fw=emu-0.2;src=S;ctl=C;thr=72:78:84;delta=10;learn=1;persist=0;ts=1;eps=50;mu=100;boot=3;wdt=0;rej=0;lo=981;hi=1042;ack=1040'));
+  assert.deepEqual([s.fw, s.src, s.ctl, s.thr, s.delta, s.ts], ['emu-0.2', 'S', 'C', [72, 78, 84], 1, true]);
+  assert.equal(p.statView(p.parseLine('fw=emu-0.2')), null);
+});
+test('banner never lets emulated or simulated data pass as anything else', () => {
+  assert.equal(p.banner('emu-0.2', 'S'), 'SIMULATED SHED · CONTROLLER EMULATED ON PC');
+  assert.equal(p.banner('ra6e2-1.0', 'S'), 'SIMULATED SHED · REAL CONTROLLER');
+  assert.equal(p.banner('ra6e2-1.0', 'R'), 'REAL SENSOR · REAL CONTROLLER');
+  assert.equal(p.banner('emu-0.2', 'R'), 'EMULATOR · NO SENSOR');
+  for (const [fw, src] of [['x-1', 'S'], ['', 'R'], ['emu-0.2', 'D'], [undefined, 'S']]) {
+    assert.equal(p.banner(fw, src), 'UNKNOWN DEVICE · DO NOT USE THESE VALUES');
+  }
+});
+test('text marks unreviewed languages as drafts and falls back safely', () => {
+  assert.deepEqual(p.text(strings, 'en', 'evt.SENSOR_FAULT'), { text: 'Sensor fault', draft: false });
+  assert.deepEqual(p.text(strings, 'ta', 'evt.SENSOR_FAULT'), { text: 'உணரி பழுது', draft: true });
+  assert.equal(p.text(strings, 'hi', 'evt.YIELD_ADVISORY', { date: '2022-05-05' }).text, 'गंभीर गर्मी का दिन: 2022-05-05 के आसपास दूध उत्पादन घट सकता है');
+  assert.deepEqual(p.text(strings, 'en', 'evt.NOPE'), { text: 'evt.NOPE', draft: false });
+  assert.deepEqual(p.text(strings, 'fr', 'ui.zone'), { text: 'Zone', draft: false });
+});
+test('staleness and dates', () => {
+  assert.equal(p.isStale(0, 30000), false); assert.equal(p.isStale(0, 30001), true);
+  assert.equal(p.dayToDate(19117), '2022-05-05');
+});

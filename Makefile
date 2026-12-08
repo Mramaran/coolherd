@@ -12,3 +12,4 @@ $(LIB): $(SRCS) $(wildcard core/*.h core/include/*.h)
 
 test: lib
 	.venv/bin/pytest -q
+	node --test dashboard/test/*.test.mjs
