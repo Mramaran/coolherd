@@ -74,3 +74,39 @@ def test_zone_enter_level_is_guarded():
 def test_step_refuses_values_the_sample_cannot_hold(args):
     with pytest.raises(ValueError):
         ch.Controller().step(*args)
+
+def test_zone_is_held_during_a_sensor_fault():
+    outs = feed(ch.Controller(), at(13), [(4000, 2000)] * 3 + [(4000, 2000, False)] * 2 + [(4000, 2000)])
+    assert [o.zone for o in outs] == [2] * 6
+    assert [(o.fan, o.fog, o.why, o.fault) for o in outs[3:5]] == [(1, 0, ch.WHY_FAILSAFE, 1)] * 2
+
+def test_first_sync_reset_keeps_learning_zone_and_pulse_and_clears_clocked_state():
+    cfg = ch.config_default(); cfg.severe_thih_d = 1              # any hot spell counts as a severe day
+    c = ch.Controller(cfg)
+    before = hold(c, 0, 4000, 2000, 40)[-1]                       # boot-relative time; pulse cycle at k = 9
+    c.time_sync_reset()
+    o = c.step(40, at(13), 4000, 2000)
+    assert o.events & ch.EVT_YIELD_ADVISORY == 0                  # no advisory for the unsynced "day"
+    assert (o.zone, o.eps_c, o.mu_c) == (before.zone, before.eps_c, before.mu_c)
+    assert (o.fog, o.why) == (0, ch.WHY_OFF_PHASE)                # the cycle carried on: k = 10, not a new pulse
+    assert o.thih_today_d <= 1 and o.log_ready == 0               # counters restarted; the partial slot is dropped
+
+def test_without_the_reset_the_same_jump_raises_a_bogus_advisory():
+    cfg = ch.config_default(); cfg.severe_thih_d = 1
+    c = ch.Controller(cfg); hold(c, 0, 4000, 2000, 40)
+    o = c.step(40, at(13), 4000, 2000)
+    assert o.events & ch.EVT_YIELD_ADVISORY and o.advisory_day == 3
+
+# Known limitation, pinned on purpose (design section 2 and open question 3). A sensor fault cancels the fog
+# cycle, so the next good sample starts a new pulse at once and the 24-sample off phase is skipped.
+# Do not "fix" these numbers here: changing fogctl.c is a separate, labelled decision.
+def test_known_limitation_fault_recovery_restarts_the_fog_cycle():
+    def fog_on(bad_every):
+        c = ch.Controller()
+        return sum(c.step(k, at(13) + 10 * k, 4000, 2000, bad_every == 0 or k % bad_every != bad_every - 1).fog
+                   for k in range(120))
+    assert fog_on(0) == 24 and fog_on(8) == 90
+
+def test_known_limitation_the_fan_follows_every_fault_in_cool_air():
+    c = ch.Controller()
+    assert [c.step(k, at(13) + 10 * k, 2200, 5000, k % 2 == 0).fan for k in range(8)] == [0, 1] * 4

@@ -112,6 +112,8 @@ def _load():
     lib.ctl_set_config.restype = None
     lib.ctl_step.argtypes = [ctypes.c_void_p, P(Sample), P(Out)]
     lib.ctl_step.restype = None
+    lib.ctl_time_sync_reset.argtypes = [ctypes.c_void_p]
+    lib.ctl_time_sync_reset.restype = None
     F = ctypes.c_float
     for name in ("psy_es",):
         getattr(lib, name).argtypes = [F]
@@ -181,6 +183,9 @@ class Controller:
     def set_config(self, cfg: Config):
         self.cfg = _copy(cfg)
         lib.ctl_set_config(self._state, ctypes.byref(self.cfg))
+
+    def time_sync_reset(self):
+        lib.ctl_time_sync_reset(self._state)
 
     def step(self, n: int, t: int, t_c: int, rh_c: int, valid: bool = True) -> Out:
         for name, v, lo, hi in (("n", n, 0, 0xFFFFFFFF), ("t", t, 0, 0xFFFFFFFF),

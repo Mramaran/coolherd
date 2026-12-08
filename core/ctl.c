@@ -45,6 +45,20 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
     log_init(&impl(st)->log);
 }
 
+/* Design 4.4, first time sync: drop the clock-indexed state (forecast window and daily profile, welfare
+   counters, the log slot being accumulated, the previous-sample time) and keep configuration, eps, mu,
+   the fog cycle, the zone, pre-cooling and the thermostat. */
+void ctl_time_sync_reset(ch_state_t *st)
+{
+    struct ch_impl *c = impl(st);
+    fc_init(&c->fc);
+    wel_init(&c->wel);
+    log_init(&c->log);
+    c->prev_t = 0u;
+    c->have_prev = 0u;
+    c->disc = 0u;
+}
+
 /* Spec 3.3: a controller change (C;ctl=) resets the state to defaults; so does a time-zone change,
    since every local-time accumulator would otherwise straddle two clocks. Other changes keep it. */
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
@@ -82,6 +96,7 @@ static void step_core(struct ch_impl *c, const ch_sample_t *s, ch_out_t *out)
         out->tw_c = c->last_tw_c;
         out->thp_d = c->last_thp_d;
         out->fc_d = c->last_fc_d;
+        out->zone = c->zone;             /* design 4.3: report the zone held before the fault */
         if (!c->in_fault)
             out->events |= (uint16_t)(CH_EVT_SENSOR_FAULT | CH_EVT_FAILSAFE_ON);
         c->in_fault = 1u;
