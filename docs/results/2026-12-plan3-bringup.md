@@ -183,3 +183,17 @@ Not proven, so not usable: the reset pin (M1), any retain argument (M4), `AT+NWM
 - `read_sym.py` reads memory while the core runs (no halt), despite J-Link reporting Secure Debug: `g_tick_init_err` = 0 (the AGT started).
 - Tick count: `read_sym.py g_ticks` at PC monotonic 17404.654–17404.921 s → 309; again at 18005.019–18005.454 s → 6311. Elapsed (mid to mid) **600.449 s**, difference **6002** ticks (expected 6004.5 at exactly 100 ms; ratio 0.99958). Evidence: `build/f1_ticks.log` (SHA-256 fa6576830ad92ecfbd9ddbfb1c2f476667eb9b6a8ee3c60a3b9babda6f3df53f).
 - Result: **PASS** (6000 ± 60). HOCO 20 MHz (B0) and the AGT period are consistent with the PC clock to 0.04 % over 10 minutes, timed by the PC's monotonic clock.
+
+## H1 — sensor through the FSP driver (YES-GATE for the `ra6e2-p2` flash given at the gate)
+
+- Date: 2026-12-08. Image `ra6e2-p2` (commits 7c17adf, 7a44656), SHA-256 4398bd1b0c40d6eb776c4a10857f999b52c0520887a5dee822a8736ec8dfc043, one range 0x00000000–0x00002823 (10 276 bytes), code flash only. The person ran `tools/fw/flash.sh`, typed yes: "PASS: board matches", read-back equal.
+- Firmware values (`read_sym.py`, core running), three times:
+
+| PC time (s since epoch) | `g_sensor_ok` | `g_t_c` (°C×100) | `g_rh_c` (%×100) | `g_pass_max_us` | errors |
+|---|---|---|---|---|---|
+| 1796748678–682 | 1 | 3152 | 5684 | 10 | open 0, stage 0, code 0 |
+| ≈1796748786 (person's terminal) | 1 | 3152 | 5732 | — | — |
+| 1796748855 (after a power cycle) | 1 | 3147 | 5758 | 10 | stage 0 |
+
+- Reference (bit-banged reader `tools/board_tests/hs4001/run.sh`, SRAM only, run by the person at 1796748786 and again at 1796748875 after a power cycle): both times the scan found **0x54 on SCL=P100/SDA=P101** and nothing in the swapped order, but the program then stayed at stage "started" (`using: none`, 0 reads, heartbeat 0 in both reads 3 s apart: "the program stopped or faulted"). The stage is set to "scanned" right after the two scan loops (`main.c` L216), so the program did not leave the scan loops or stopped there. It produced no reading. On 2026-12-08, before this plan, the same tool read the sensor on this board.
+- Result so far: **comparison FAIL — reference reader produced no reading** (twice). The firmware readings are plausible for room air (31.5 °C, 57 % RH) but are not compared with anything. `g_pass_max_us` 10 µs: the driver does not block the loop. The unplug/replug part of H1 not run yet. Stopped under the stop rule for the person's decision.
