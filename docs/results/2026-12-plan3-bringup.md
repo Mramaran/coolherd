@@ -44,3 +44,11 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
   - Bit 2 of OFS1_SEC is 1 ("Voltage monitor 0 reset is disabled after reset", L136) and bits 1:0 are `11` (level 2.80 V, L142); not relevant to this plan.
 - **Consequence for Task 8:** the option words are not flashed by the first images, so the project's `BSP_CFG_HOCO_FREQUENCY` must be **2 (20 MHz)**, equal to the value recorded here, or every clock and the UART rate would be off. Check F1 (tick) proves it on the board.
 - **Other observation:** J-Link reported "Secure Debug: Enabled (SSD)" and "Security extension: implemented" while connecting; the read-only reads above were not blocked by it.
+
+## C1 — the SIL comparison did not move after the core/ additions
+
+- Date: 2026-12-08. Gate: none (PC only).
+- Done: after commit 1fac154 (`node_ack`, `node_restore_ack`), the comparison was regenerated. `docs/results/comparison.md` records only "regenerate everything with `.venv/bin/python -m host.sil.compare`"; `main()` takes no arguments and writes to the relative paths `results/` and `docs/results/`, so it was run from a scratch directory holding symlinks to `data/` and `host/twin/calibration.json`:
+  `cd /tmp/claude-1000/coolherd-c1 && PYTHONPATH=<repo> <repo>/.venv/bin/python -m host.sil.compare` (24 runs, 55.9 s).
+- Observed: `diff /tmp/claude-1000/coolherd-c1/docs/results/comparison.md docs/results/comparison.md` printed nothing (exit 0).
+- Result: **PASS**, no difference. No SIL path calls the two new functions.
