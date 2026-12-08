@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoolHerd</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="banner" class="banner">NOT CONNECTED</div>
+  <div class="top-right">
+    <span id="presence" class="presence offline">offline</span>
+    <span class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="ta" lang="ta">த</button>
+      <button type="button" data-lang="hi" lang="hi">हि</button>
+      <button type="button" data-lang="en" lang="en" class="on">en</button>
+    </span>
+  </div>
+</header>
+
+<form id="connect" class="connect" autocomplete="off">
+  <label>Broker host <input id="c-host" required></label>
+  <label>WebSocket port <input id="c-port" type="number" min="1" max="65535" value="9001" required></label>
+  <label>User name <input id="c-user" required></label>
+  <label>Password <input id="c-pass" type="password" required></label>
+  <button type="submit">Connect</button>
+  <span id="c-status" class="c-status"></span>
+</form>
+
+<div id="controls" class="controls" hidden>
+  <button type="button" data-cmd="C;src=sim">SIM</button>
+  <button type="button" data-cmd="C;src=real">REAL</button>
+  <button type="button" data-cmd="C;ctl=coolherd">CoolHerd</button>
+  <button type="button" data-cmd="C;ctl=timer">Timer</button>
+  <button type="button" data-cmd="C;ctl=thermo">Thermostat</button>
+  <button type="button" data-cmd="C;ctl=thi">THI only</button>
+  <button type="button" data-cmd="C;fault=sensor">Sensor fault</button>
+  <button type="button" data-cmd="C;sync=1">Sync log</button>
+</div>
+
+<main class="grid">
+  <section id="p-air" class="panel">
+    <h2>Air <span class="src" data-src></span></h2>
+    <div class="big"><span id="air-t">–</span> °C &nbsp; <span id="air-rh">–</span> %</div>
+    <div>THI <span id="air-thi">–</span></div>
+    <div>Wet bulb <span id="air-tw">–</span> °C</div>
+  </section>
+  <section id="p-dec" class="panel">
+    <h2>Decision <span class="src" data-src></span></h2>
+    <div class="big"><span id="dec-zone-l">Zone</span> <span id="dec-zone">–</span> &nbsp; <span id="dec-fan">–</span></div>
+    <div>Fog <span id="dec-fog">–</span></div>
+    <div><span id="dec-why">–</span> <span id="dec-why-draft" class="draft"></span></div>
+    <div class="small">gain <span id="dec-gain">–</span></div>
+  </section>
+  <section id="p-alerts" class="panel">
+    <h2>Alerts <span class="src" data-src></span></h2>
+    <ol id="alerts" class="alerts"></ol>
+  </section>
+  <section id="p-chart" class="panel wide">
+    <h2>THI now, predicted after fog, 30-min forecast; fan and fog <span class="src" data-src></span></h2>
+    <canvas id="chart" width="900" height="240"></canvas>
+    <div class="legend"><span class="k now">THI now</span> <span class="k thp">after fog</span> <span class="k fc">forecast</span> <span class="k fan">fan</span> <span class="k fog">fog</span></div>
+  </section>
+  <footer id="p-foot" class="panel wide foot">
+    <span>Controller: <span id="f-ctl">–</span></span>
+    <span>ε <span id="f-eps">–</span></span>
+    <span>μ <span id="f-mu">–</span></span>
+    <span>thresholds <span id="f-thr">–</span></span>
+    <span>Δ <span id="f-delta">–</span></span>
+    <span class="src" data-src></span>
+  </footer>
+</main>
+
+<script src="vendor/mqtt.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
