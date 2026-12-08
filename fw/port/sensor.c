@@ -19,7 +19,9 @@
  * 1 ms, so 3 ticks is a wide margin, and start + one read + one re-read (900 ms) still end before the next start. */
 #define SENSOR_PENDING_MS    300U
 #define SENSOR_REREAD_MAX    3U        /* reads answered NOT_COMPLETE before the cycle counts as an error */
-#define SENSOR_REOPEN_MS     10000U    /* open retry when the sensor was absent at boot */
+/* Open retry when the sensor was absent at boot. A failed open costs about 3 ms (NACK), and 2 s keeps recovery
+ * within the 6 s fault window. */
+#define SENSOR_REOPEN_MS     2000U
 
 #define T_MIN  (-1000)
 #define T_MAX  6000
@@ -106,7 +108,10 @@ static void sensor_open(uint32_t now_ms)
     }
     else
     {
-        /* A failed RM_HS400X_Open leaves the comms device open; close it so the next open starts clean. */
+        /* rm_hs400x does not abort a setup transfer that timed out, which would leave SCI0 busy and make every
+         * later slaveAddressSet fail with FSP_ERR_IN_USE; abort it first. A failed RM_HS400X_Open also leaves the
+         * comms device open; close it so the next open starts clean. */
+        (void) g_i2c0.p_api->abort(g_i2c0.p_ctrl);
         (void) g_comms_i2c_device0.p_api->close(g_comms_i2c_device0.p_ctrl);
     }
     if (FSP_SUCCESS == err)
