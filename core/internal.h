@@ -75,6 +75,17 @@ void     wel_disc(ch_wel_t *w);    /* time discontinuity: drop the partial hour,
 uint16_t wel_step(ch_wel_t *w, float thi, uint32_t local_s, uint32_t day,
                   const ch_config_t *cfg, uint32_t *advisory_day);
 
+/* Thermostat baseline: hysteresis flags and the 6-on/24-off fog cycle position. */
+typedef struct {
+    uint8_t fan, fog_en;
+    uint8_t k;                     /* position of the next sample in the cycle, 0 = ON */
+    uint8_t pad;
+} ch_thermo_t;
+
+void base_timer(uint32_t local_s, uint8_t *fan, uint8_t *fog);
+void base_thermo_step(ch_thermo_t *s, float t, uint8_t *fan, uint8_t *fog);
+void base_thermo_reset_cycle(ch_thermo_t *s);
+
 /* Real controller state, overlaid on ch_state_t. Later tasks add fields. */
 struct ch_impl {
     ch_config_t cfg;
@@ -83,6 +94,7 @@ struct ch_impl {
     ch_fc_t     fc;
     ch_fog_t    fog;
     ch_wel_t    wel;
+    ch_thermo_t thermo;
     uint32_t    prev_t;                  /* t of the previous good sample */
     uint8_t     have_prev;
     uint8_t     disc;                    /* this good sample was a time discontinuity (shared with Task 5) */

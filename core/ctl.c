@@ -64,6 +64,7 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     out->n = s->n;
     if (sample_bad(s)) {
         fog_cancel(&c->fog);
+        base_thermo_reset_cycle(&c->thermo);
         out->eps_c = (uint16_t)lroundf(c->fog.eps * 100.0f);
         out->mu_c = (uint16_t)lroundf(c->fog.mu * 100.0f);
         out->fan = 1u;
@@ -140,6 +141,13 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
             fog_why = CH_WHY_PRECOOL;
         out->why = fog_why;
     } else {
+        if (c->cfg.ctl == CH_CTL_TIMER)
+            base_timer(local_s, &out->fan, &out->fog);
+        else
+            base_thermo_step(&c->thermo, t, &out->fan, &out->fog);
+        c->zone = zone_next(c->zone, thi, thi, &c->cfg);
+        out->zone = c->zone;
+        out->why = out->fog ? CH_WHY_FOGGING : CH_WHY_NONE;
         psy_pred_t p;
         psy_predict(t, rh, c->fog.eps, c->fog.mu, &p);
         fr.thp = p.thi2;
