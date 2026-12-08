@@ -137,3 +137,29 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - Observed: (1) the module rejoined the hotspot by itself (address, ping). (2) Its MQTT broker and subscription are **neither ours (M3: 10.20.210.163:1883, `coolherd/ch/in`) nor the values read in M2** (`broker.emqx.io:1883`, `Echo/Equipment1`), but an AWS IoT endpoint on 8883 and a topic carrying the module's MAC suffix. (3) `+NWMQCL:1` was reported while no connection to our broker existed, so `+NWMQCL:1` alone does not prove a session with our broker.
 - Not established: who wrote the AWS settings. Task 1 found the factory firmware in code flash running at power-up (it runs before J-Link halts it for each console load); that firmware rewriting the module's MQTT settings at boot would explain (2), and possibly the M2 values and the flaky `ATZ` after power-up, but this is a hypothesis, not observed. The login could not be read back (the query could print the password).
 - Result: **FAIL — the MQTT settings did not survive the power cycle** (Wi-Fi profile: did). Stopped for the person, as the plan requires.
+- **Decision (the person, 2026-12-08): option A.** The firmware sends the non-secret MQTT session settings itself at every boot (broker address, client id, protocol, TLS off, subscription, last-will; all proven below); only the login (`AT+NWMQLI`) stays entered by hand. After Task 9's first flash removes the factory firmware, the login is entered once more by hand and M7 is repeated; if the login does not survive a power cycle then, it moves into the untracked `fw/secrets.h` (design section 3 fallback). This replaces, for those settings only, the design's rule that stored settings are entered by hand.
+
+## Commands proven (Task 2 Step 9) — the only AT commands Task 5 may use
+
+Every reply below is the exact byte string recorded on this board on 2026-12-08 (`\r` `\n` shown as escapes), from the fixture named. Times are the first reply byte after the command, observed at host polling granularity through J-Link, not timed on the target. `<u>` is the MQTT user name (`coolherd`), `<pc>` the broker's address.
+
+| Command (bytes sent, each ends with `\r`) | Reply recorded | First byte | Fixture | Firmware use |
+|---|---|---|---|---|
+| `ATZ` | `\r\nDisplay result on\nEcho off\r\nOK\r\n`; also seen: `\r\nERROR:-1\r\n`, and no reply at all (alternating, mostly right after power-up) | — (inside the sweep) | `m0_atz_ok.txt`, `m0_atz_error.txt` | boot probe; `ERROR:-1` and silence are retry cases |
+| `AT+NWMQCL=?` | `\r\n+NWMQCL:0\r\nOK\r\n` or `\r\n+NWMQCL:1\r\nOK\r\n` | 6–8 ms | `m2_nwmqcl_q.txt`, `m7_nwmqcl_q.txt` | status poll; **`+NWMQCL:1` did not prove a session with our broker in M7** |
+| `AT+NWIP=?` | `\r\n+NWIP:0,<ip>,<mask>,<gw>\r\nOK\r\n` (`0.0.0.0` ×3 when not joined) | 6 ms | `m2_nwip_q.txt`, `m3_04_nwip_q.txt` | wait for an address |
+| `AT+NWMQCL=0` | `\r\n+NWMQCL:0\r\n\r\nOK\r\n` | 11–88 ms | `m5_01_nwmqcl0.txt` | before (re)configuring |
+| `AT+NWMQV311=1` | `\r\nOK\r\n` | 58 ms | `m3_05_nwmqv311.txt` | every boot (option A) |
+| `AT+NWMQBR=<pc>,1883` | `\r\nOK\r\n` | 58 ms | `m3_06_nwmqbr.txt` | every boot (option A) |
+| `AT+NWMQTLS=0` | `\r\nOK\r\n` | 59 ms | `m3_08_nwmqtls0.txt` | every boot (option A) |
+| `AT+NWMQCID=coolherd-ra6e2` | `\r\nOK\r\n` | 59 ms | `m3_09_nwmqcid.txt` | every boot (option A) |
+| `AT+NWMQTS=1,<u>/ch/in` | `\r\nOK\r\n` | 62 ms | `m3_10_nwmqts.txt` | every boot (option A) |
+| `AT+NWMQWILL=<u>/ch/lwt,offline,0` | `\r\nOK\r\n` | 62 ms | `m5_02_nwmqwill.txt` | every boot (option A); no retain argument (not confirmed, M4) |
+| `AT+NWMQCL=1` | `\r\nOK\r\n` then, unsolicited, `\r\n+NWMQCL:1\r\n` (or `+NWMQCL:0` when the broker refused) | 8–10 ms | `m5_03_nwmqcl1.txt`, `m3_11_nwmqcl1.txt` | connect |
+| `AT+NWMQMSG=<line>,<u>/ch/<topic>` | `\r\nOK\r\n` then `\r\n+NWMQMSGSND:1\r\n` | 37–41 ms to `OK`; `+NWMQMSGSND:1` within 1 s | `m4_publish200.txt`, `m6_publish_burst_replies.txt` | publish; **the next command only after `+NWMQMSGSND:1`** (M6: sending on `OK` lost 31 of 50) |
+
+By hand only (never sent by the firmware): `AT+WFMODE=0`, `AT+WFJAP=<ssid>,3,1,<passphrase>` (→ `\r\nOK\r\n\r\n+WFJAP:1,'<ssid>',<ip>\r\n`), `AT+NWDHC=1`, `AT+NWMQLI=<u>,<password>`; read-only, not needed by the firmware: `AT+SDKVER`, `AT+WFMODE=?`, `AT+NWMQBR=?`, `AT+NWMQTS=?`.
+
+Lines the module sends unasked (seen in the recordings): `+WFJAP:1,'<ssid>',<ip>` (after `AT+NWDHC=1`), `+NWMQCL:0` / `+NWMQCL:1` (after `AT+NWMQCL=0/1`), `+NWMQMSGSND:1` (after a publish), and inbound messages `+NWMQMSG:<payload>,<topic>,<length>` (M6: `+NWMQMSG:S;n=000,coolherd/ch/in,7`). No boot banner was ever seen.
+
+Not proven, so not usable: the reset pin (M1), any retain argument (M4), `AT+NWMQPING`, `AT+NWMQCS`, `AT+NWMQQOS`.
