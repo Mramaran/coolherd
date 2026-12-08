@@ -47,9 +47,10 @@ class StepOut:
     waste_kg: float
 
 
-def _f_evap(p: ShedParams, t_in: float, rh_in: float) -> float:
+def _f_evap(p: ShedParams, t_in: float, rh_in: float, saturated: bool) -> float:
     # Stull's fit caps RH at 99, so at saturation it leaves a spurious wet-bulb depression; saturated air evaporates nothing.
-    if rh_in >= 100.0:
+    # Saturation is judged on w (the clamp's own quantity): RH recomputed from w_sat can round to 99.99999999999999.
+    if saturated:
         return 0.0
     d_in = max(0.0, t_in - psychro.tw(t_in, rh_in))
     if d_in <= 0.0:
@@ -86,7 +87,8 @@ class Shed:
             phi_s = max(0.0, n_hpu * (0.8 * base - 0.38 * t_in * t_in))
             phi_l = phi_tot - phi_s          # >= 0 whenever base > 0, i.e. T_in < 270 degC
             q_roof = p.u_roof * p.roof_m2 * (t_sa - t_in)
-            m_evap = m_spray * _f_evap(p, t_in, rh_in) if m_spray > 0.0 else 0.0
+            saturated = w_in >= psychro.w_from(t_in, 100.0) * (1.0 - 1e-12)
+            m_evap = m_spray * _f_evap(p, t_in, rh_in, saturated) if m_spray > 0.0 else 0.0
             m_waste = m_spray - m_evap
             m_surf = min(p.k_surf * wet * (1.0 - rh_in / 100.0), wet)   # dt = 1 s
             dt = (m_air * CP * (wx.t_out - t_in) + phi_s + q_roof - m_evap * HFG) / (

@@ -31,4 +31,7 @@ def with_fit(p: ShedParams, path: str = "host/twin/calibration.json") -> ShedPar
     """Replace k_surf and k_mass with the calibrated values; raises FileNotFoundError if not calibrated yet."""
     with open(path, encoding="utf-8") as f:
         fit = json.load(f)
-    return dataclasses.replace(p, k_surf=float(fit["k_surf"]), k_mass=float(fit["k_mass"]))
+    k_surf, k_mass = float(fit["k_surf"]), float(fit["k_mass"])
+    if not (k_surf >= 0.0) or not (k_mass > 0.0):
+        raise ValueError(f"{path}: need k_surf >= 0 and k_mass > 0, got k_surf={k_surf}, k_mass={k_mass}")
+    return dataclasses.replace(p, k_surf=k_surf, k_mass=k_mass)

@@ -59,3 +59,8 @@ def test_sensor_is_repeatable_lagged_and_integer():
 def test_adjusted_thi_formula():
     # THI_M = 0.8*30 + 0.5*(30-14.3) + 46.4 = 78.25 ; v_cow = 0.5*2*0.5 + 1.5 = 2.0
     assert plant.thi_adj(30.0, 50.0, 2.0, True) == pytest.approx(4.51 + 78.25 - 1.992 * 2.0, abs=1e-6)
+
+@pytest.mark.parametrize("t", [20.02, 20.03, 25.37, 30.0, 41.11])
+def test_saturation_guard_survives_round_off(t):
+    s, tot = settle(BARE, Wx(t, 100.0, 0.0, 0.0), False, True, steps=60)
+    assert tot[1] == pytest.approx(0.0, abs=1e-6)
