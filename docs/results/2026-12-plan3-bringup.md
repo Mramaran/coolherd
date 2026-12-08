@@ -126,3 +126,14 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - The person unplugged the board's USB and reported it at PC time 1796740589 (s since epoch).
 - Observed: broker log `1796740622: Client coolherd-ra6e2 has exceeded timeout, disconnecting.`; the subscriber printed `coolherd/ch/lwt offline`, 33 s after the unplug was reported and 91 s after the module's last connect (keep-alive 60 s, so within the 120 s window).
 - Result: **PASS** (last-will delivered). Whether a late subscriber sees it retained: pending.
+- M5 retained: not checked (the person did not run the late `--retained-only` subscriber). The will was set without a retain argument, so it is not expected to be retained.
+
+## M7 — persistence over a power cycle
+
+- Date: 2026-12-08. The person plugged the board back in at PC time 1796740676 (as reported). Console loads: 4 loads after power-up; loads 1–3 "no OK at any setting" (`try_buf` of load 1: silent, `ERROR:-1`, silent, `ERROR:-1`, … alternating), load 4 (1796740870) "OK received". Reloads were the person's yes ("Yes, up to 3 more").
+- Broker side, without any console: from the unplug until the end of the check (more than 300 s after power-up) the broker log has no connection attempt from the board; `ss` shows no established connection from 10.20.210.222 to port 1883.
+- Then for 60 s only `AT+NWIP=?` and `AT+NWMQCL=?` were sent, about every 2 s (`build/m7_poll.log`), t = 202…263 s after power-up: always `+NWIP:0,10.20.210.222,255.255.255.0,10.20.210.135` and `+NWMQCL:1`. The PC pings 10.20.210.222 (3 of 3 replies; MAC d4:3d:39:82:8c:86).
+- Then the Step 2 queries: `AT+NWMQBR=?` → **`+NWMQBR:aado670wpkp61-ats.iot.us-west-2.amazonaws.com,8883`**; `AT+NWMQTS=?` → **`+NWMQTS:1,"DA16600-8C86_sub"`**; `AT+NWMQCL=?` → `+NWMQCL:1`. Fixtures `host/tests/fixtures/da16600/m7_*.txt`.
+- Observed: (1) the module rejoined the hotspot by itself (address, ping). (2) Its MQTT broker and subscription are **neither ours (M3: 10.20.210.163:1883, `coolherd/ch/in`) nor the values read in M2** (`broker.emqx.io:1883`, `Echo/Equipment1`), but an AWS IoT endpoint on 8883 and a topic carrying the module's MAC suffix. (3) `+NWMQCL:1` was reported while no connection to our broker existed, so `+NWMQCL:1` alone does not prove a session with our broker.
+- Not established: who wrote the AWS settings. Task 1 found the factory firmware in code flash running at power-up (it runs before J-Link halts it for each console load); that firmware rewriting the module's MQTT settings at boot would explain (2), and possibly the M2 values and the flaky `ATZ` after power-up, but this is a hypothesis, not observed. The login could not be read back (the query could print the password).
+- Result: **FAIL — the MQTT settings did not survive the power cycle** (Wi-Fi profile: did). Stopped for the person, as the plan requires.
