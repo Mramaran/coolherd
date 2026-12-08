@@ -1,5 +1,5 @@
-/* Board port: the only layer that includes FSP headers (this header itself does not). Tasks 10-11 add UART,
- * sensor and store. */
+/* Board port: the only layer that includes FSP headers (this header itself does not). Task 11 adds UART
+ * and store. */
 #ifndef PORT_H
 #define PORT_H
 
@@ -24,5 +24,12 @@ uint8_t  bio_s1_pressed(void);         /* 1 while P304 is low */
 uint8_t  bio_reset_cause(void);        /* CH_RESET_WDT if RSTSR1.IWDTRF was set, else CH_RESET_POWER; clears the flag */
 void     bio_wdt_refresh(void);        /* R_IWDT_Refresh if the IWDT runs (OFS0 auto-start build), else nothing */
 uint8_t  bio_wdt_running(void);
+
+/* sensor.c: HS4001 through rm_hs400x (g_hs400x_sensor0), design 4.4. sensor_step starts a reading every 2000 ms
+ * and collects it on later calls; it never waits. sensor_read returns 0 with degC x 100 and %RH x 100, or -1 when
+ * the last good reading is older than 6000 ms, the last cycle failed, or there was none yet. */
+void     sensor_init(void);            /* opens the I2C bus and the driver; blocks for the driver's setup transfers */
+void     sensor_step(uint32_t now_ms);
+int      sensor_read(int16_t *t_c, uint16_t *rh_c);
 
 #endif /* PORT_H */
