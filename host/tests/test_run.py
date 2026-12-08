@@ -31,3 +31,9 @@ def test_csv_round_trip_carries_the_label(tmp_path):
     sil.write_csv(rows, str(p))
     assert p.read_text().splitlines()[0] == "# SIL: same C source on PC, shed simulated"
     assert sil.read_csv(str(p)) == rows
+
+def test_a_stepper_replaces_the_controller_and_the_label_can_be_given(tmp_path):
+    c = ch.Controller(ch.config_default())
+    assert sil.run(WX, DEMO_SHED, ch.config_default(), WX.start, 1 / 24, 1, stepper=c.step) == go(ch.CTL_COOLHERD)[:360]
+    p = tmp_path / "t.csv"; sil.write_csv(go(ch.CTL_COOLHERD)[:3], str(p), label="HIL: controller on RA6E2, shed simulated")
+    assert p.read_text().splitlines()[0] == "# HIL: controller on RA6E2, shed simulated"

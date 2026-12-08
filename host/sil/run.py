@@ -49,8 +49,12 @@ class Row:
 
 
 def iter_run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
-             schedule: Callable[[int], tuple[bool, bool]] | None = None) -> Iterator[Row]:
-    """Yield rows one at a time. Validation happens on the first next(), before any row."""
+             schedule: Callable[[int], tuple[bool, bool]] | None = None,
+             stepper: Callable | None = None) -> Iterator[Row]:
+    """Yield rows one at a time. Validation happens on the first next(), before any row.
+
+    stepper(n, t, t_c, rh_c) replaces the in-process controller (Plan 2: the MQTT round trip); it returns
+    any object with thi_d, thp_d, fc_d, gain_d, eps_c, mu_c, zone, fan, fog, why and events."""
     count = round(days * SAMPLES_PER_DAY)
     if start < weather.start:
         raise ValueError(f"start {start} is before the weather file begins at {weather.start}")
@@ -61,12 +65,13 @@ def iter_run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
     wx0 = weather.at(start)
     plant = Shed(shed, wx0.t_out, wx0.rh_out)
     sensor = Sensor(seed)
-    ctl = ch.Controller(cfg)
+    if stepper is None:
+        stepper = ch.Controller(cfg).step
     for n in range(count):
         t = start + SAMPLE_S * n
         wx = weather.at(t)
         t_c, rh_c = sensor.read(plant.t_in, plant.rh_in)
-        out = ctl.step(n, t, t_c, rh_c)
+        out = stepper(n, t, t_c, rh_c)
         fan, fog = schedule(t) if schedule else (bool(out.fan), bool(out.fog))
         so = plant.step(wx, bool(fan), bool(fog))
         yield Row(
@@ -80,8 +85,9 @@ def iter_run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
 
 
 def run(weather, shed: ShedParams, cfg, start: int, days: float, seed: int,
-        schedule: Callable[[int], tuple[bool, bool]] | None = None) -> list[Row]:
-    return list(iter_run(weather, shed, cfg, start, days, seed, schedule))
+        schedule: Callable[[int], tuple[bool, bool]] | None = None,
+        stepper: Callable | None = None) -> list[Row]:
+    return list(iter_run(weather, shed, cfg, start, days, seed, schedule, stepper))
 
 
 _FIELDS = dataclasses.fields(Row)
@@ -97,9 +103,9 @@ def _kind(f) -> type:
     return t
 
 
-def write_csv(rows: list[Row], path: str) -> None:
+def write_csv(rows: list[Row], path: str, label: str = LABEL) -> None:
     with open(path, "w", newline="") as fh:
-        fh.write(f"# {LABEL}\n")
+        fh.write(f"# {label}\n")
         fh.write(",".join(_NAMES) + "\n")
         for r in rows:
             fh.write(",".join(repr(getattr(r, k)) for k in _NAMES) + "\n")

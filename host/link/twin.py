@@ -1,0 +1,214 @@
+"""Lock-step twin over MQTT (design 4.7). The shed, sensor, weather and rows are host/sil/run.py's own code;
+only the controller step becomes a round trip to the board or the emulator."""
+import argparse
+import os
+import secrets
+import statistics
+import sys
+import time
+from dataclasses import dataclass
+
+from host import coolherd_ffi as ch
+from host.link.labels import label_for
+from host.link.lines import CTL_NAME, parse_kv, parse_tel
+from host.link.mqtt import Link, LinkError, Settings, from_env
+from host.sil import run as sil
+from host.sil.run import Row
+
+_FIXED = ("use_forecast", "hyst_d", "delta_max_d", "eps0_c", "mu0_c", "severe_thih_d", "tz_offset_s")
+
+
+@dataclass
+class Result:
+    rows: list[Row]
+    label: str
+    fw: str
+    complete: bool
+    resends: int
+    rtt_ms: list[float]
+
+
+def setup_line(cfg, persist: bool = False) -> str:
+    d = ch.config_default()
+    for f in _FIXED:
+        if getattr(cfg, f) != getattr(d, f):
+            raise ValueError(f"{f}={getattr(cfg, f)} cannot be set over MQTT (default {getattr(d, f)})")
+    thr = list(cfg.thr_d)
+    if any(x % 10 for x in thr):
+        raise ValueError(f"thresholds {thr} are not whole THI points")
+    if cfg.ctl not in CTL_NAME:
+        raise ValueError(f"unknown controller {cfg.ctl}")
+    return (f"C;src=sim;ctl={CTL_NAME[cfg.ctl]};thr={thr[0] // 10}:{thr[1] // 10}:{thr[2] // 10};"
+            f"delta={cfg.delta_d};learn={1 if cfg.learn else 0};persist={1 if persist else 0};reset=1")
+
+
+def _expected_stat(cfg, persist: bool) -> dict[str, str]:
+    thr = list(cfg.thr_d)
+    return {"src": "S", "ctl": "CTHI"[cfg.ctl], "thr": f"{thr[0] // 10}:{thr[1] // 10}:{thr[2] // 10}",
+            "delta": str(cfg.delta_d), "learn": "1" if cfg.learn else "0", "persist": "1" if persist else "0"}
+
+
+def _stat(line: str) -> dict[str, str] | None:
+    try:
+        kv = parse_kv(line)
+    except ValueError:
+        return None
+    return kv if "fw" in kv and "src" in kv and "rej" in kv else None
+
+
+class _Board:
+    """The board seen through the broker: setup, then one round trip per sample."""
+
+    def __init__(self, link: Link, speed: float, resend_s: float, max_resend: int):
+        self.link, self.speed, self.resend_s, self.max_resend = link, speed, resend_s, max_resend
+        self.resends = 0
+        self.rtt_ms: list[float] = []
+        self._last_pub: float | None = None
+
+    def setup(self, line: str, want: dict[str, str], timeout: float) -> str:
+        end = time.monotonic() + timeout
+        first = None
+        while first is None:
+            m = self.link.get(max(0.0, end - time.monotonic()))
+            if m is None:
+                raise LinkError("no stat from the board")
+            if m[0] == "stat":
+                first = _stat(m[1])
+        rej0 = int(first["rej"])
+        self.link.publish("in", line)
+        end = time.monotonic() + timeout
+        seen = 0
+        while True:
+            m = self.link.get(max(0.0, end - time.monotonic()))
+            if m is None:
+                if seen == 0:
+                    raise LinkError("no stat from the board in answer to the setup line")
+                raise LinkError(f"the board's stat does not show the setup {want}")
+            if m[0] != "stat":
+                continue
+            st = _stat(m[1])
+            if st is None:
+                continue
+            seen += 1
+            if int(st["rej"]) > rej0:
+                raise LinkError("the board rejected the setup line")
+            if all(st.get(k) == v for k, v in want.items()):
+                return st["fw"]
+
+    def step(self, n: int, t: int, t_c: int, rh_c: int):
+        if self.speed > 0 and self._last_pub is not None:
+            wait = self._last_pub + 10.0 / self.speed - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        line = f"S;{n};{t};{t_c};{rh_c}"
+        t0 = self._last_pub = time.monotonic()
+        self.link.publish("in", line)
+        sent_at, resends = t0, 0
+        while True:
+            m = self.link.get(max(0.0, sent_at + self.resend_s - time.monotonic()))
+            if m is None:
+                if resends >= self.max_resend:
+                    raise LinkError(f"no telemetry for sample {n} after {resends} resends")
+                resends += 1
+                self.resends += 1
+                self.link.publish("in", line)
+                sent_at = time.monotonic()
+                continue
+            name, text = m
+            if name == "stat":
+                st = _stat(text)
+                if st is not None and st["src"] != "S":
+                    raise LinkError("the board left SIM (SIM_TIMEOUT or a src command)")
+                continue
+            if name != "tel":
+                continue
+            try:
+                tel = parse_tel(text)
+            except ValueError:
+                continue
+            if tel.src != "S":
+                raise LinkError("the board left SIM (SIM_TIMEOUT or a src command)")
+            if tel.n == n and tel.t == t:
+                self.rtt_ms.append((time.monotonic() - t0) * 1000.0)
+                return tel
+
+
+def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: int, speed: float = 0.0,
+        persist: bool = False, resend_s: float = 2.0, max_resend: int = 5, stat_timeout_s: float = 5.0,
+        out: str | None = None) -> Result:
+    line = setup_line(cfg, persist)
+    count = round(days * sil.SAMPLES_PER_DAY)
+    link = Link(settings, "twin-" + secrets.token_hex(4))
+    link.start(subscribe=("tel", "stat"))
+    rows: list[Row] = []
+    try:
+        board = _Board(link, speed, resend_s, max_resend)
+        fw = board.setup(line, _expected_stat(cfg, persist), stat_timeout_s)
+        label = label_for(fw, "S")
+        try:
+            for r in sil.iter_run(weather, shed, cfg, start, days, seed, stepper=board.step):
+                rows.append(r)
+        except LinkError:
+            if out is not None and rows:
+                _write(rows, out, f"INCOMPLETE after {len(rows)} of {count} samples; {label}")
+            raise
+    finally:
+        link.stop()
+    if out is not None:
+        _write(rows, out, label)
+    return Result(rows, label, fw, True, board.resends, board.rtt_ms)
+
+
+def _write(rows, path: str, label: str) -> None:
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    sil.write_csv(rows, path, label=label)
+
+
+def _pct(xs: list[float], q: float) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, max(0, round(q * (len(s) - 1))))]
+
+
+def main(argv=None) -> int:
+    from host.twin.weather import load
+    ap = argparse.ArgumentParser(description="Lock-step twin over MQTT. Settings from COOLHERD_MQTT_*.")
+    ap.add_argument("--weather", required=True)
+    ap.add_argument("--shed", choices=sorted(sil._SHED), required=True)
+    ap.add_argument("--ctl", choices=sorted(sil._CTL), required=True)
+    ap.add_argument("--days", type=float, required=True)
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--speed", type=float, default=0.0)
+    ap.add_argument("--delta-d", type=int)
+    ap.add_argument("--no-learn", action="store_true")
+    ap.add_argument("--persist", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        settings = from_env()
+    except LinkError as e:
+        print(e, file=sys.stderr)
+        return 2
+    wx = load(a.weather)
+    cfg = ch.config_default()
+    cfg.ctl = sil._CTL[a.ctl]
+    if a.delta_d is not None:
+        cfg.delta_d = a.delta_d
+    if a.no_learn:
+        cfg.learn = 0
+    try:
+        res = run(settings, wx, sil._SHED[a.shed], cfg, wx.start, a.days, a.seed, speed=a.speed,
+                  persist=a.persist, out=a.out)
+    except LinkError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    r = res.rtt_ms
+    print(f"{len(res.rows)} rows -> {a.out}  [{res.label}]")
+    print(f"resends {res.resends}; round trip median {statistics.median(r):.2f} ms, "
+          f"95th percentile {_pct(r, 0.95):.2f} ms, maximum {max(r):.2f} ms (PC to broker to {res.fw})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
