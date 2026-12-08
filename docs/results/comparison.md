@@ -2,12 +2,13 @@ SIL: same C source on PC, shed simulated
 
 # Controller comparison on the shed twin (SIL)
 
-The shed is a model (the twin in `host/twin/`), the weather is Open-Meteo reanalysis: gridded model output for outdoor air, not station records and not shed air. The controllers are the same C source that runs on the RA6E2, executed on the PC. Nothing in this report is a measurement. The shed calibration did not meet the spec section 3.2 acceptance criterion (only 1 of 7 Raichur days falls inside all three published ranges, and the twin's THI drop per fogging overshoots the published range); see [calibration.md](calibration.md). Read every number below as a model result under a twin that is not accepted, not as evidence about a real shed.
+The shed is a model (the twin in `host/twin/`), the weather is Open-Meteo reanalysis: gridded model output for outdoor air, not station records and not shed air. The controllers are the same C source that runs on the RA6E2, executed on the PC. Nothing in this report is a measurement. The shed calibration did not meet the spec section 3.2 acceptance criterion (only 1 of 7 Raichur days falls inside all three published ranges; the quantity that misses is the THI drop, THI_out − THI_in as the 12:00–16:00 IST mean in the calibration shed, which is above the published 0.3–1.5 on 6 of 7 days); see [calibration.md](calibration.md). Read every number below as a model result under a twin that is not accepted, not as evidence about a real shed.
 
 ## Setup
 
 - Shed: `DEMO_SHED` with the calibrated `k_surf` and `k_mass` from `host/twin/calibration.json` (`with_fit`). Only those two values are taken from the calibration; the demo shed keeps its own spray rate and every other parameter from the spec table.
 - Controller configuration: `config_default()` with Δ = 2 THI points (`delta_d = 20`), the project default, changed only by the variant named in each row.
+- CoolHerd's gate depends on the zone: in zone 2 a pulse needs a predicted THI gain of at least `delta_d` / 10 = 2.0, but in zone 3 (THI ≥ 84) only `delta_max_d` / 10 = 1.0 (`delta_max_d = 10`, default). With learning on, a blocked controller also starts a probe pulse after 360 consecutive blocked samples (1 hour) if the air has a minimum wet-bulb depression. So "Δ = 2" does not mean every CoolHerd pulse was predicted to give 2 THI points; the pulse breakdown below shows which gate let each pulse through.
 - Variants: `timer` (CTL_TIMER), `thermostat` (CTL_THERMO), `thi_only` (CTL_THI), `coolherd` (defaults), `coolherd_no_forecast` (`use_forecast = 0`), `coolherd_fixed_model` (`learn = 0`).
 - Fairness: every variant of a week replays the same weather file from 00:00 IST of the first day for 7 simulated days, with sensor-noise seed 1 and the same shed parameters and initial state.
 - Metrics are per day (Task 13, `host/sil/metrics.py`). Ratings assumed: fogger 110 L/h, pump 84 W, fans 0.9 kW in total. Percentage changes do not depend on these ratings; absolute litres and kWh do.
@@ -60,6 +61,8 @@ The shed is a model (the twin in `host/twin/`), the weather is Open-Meteo reanal
 | coolherd_no_forecast | 7.00 | 75.32 | 22.12 | 0.99 | 0.00 | 70.78 | 0.61 | 0.24 | 20.21 | 0.00 | 0.43 | 0.43 | 0.60 | 0.70 |
 | coolherd_fixed_model | 7.00 | 75.29 | 22.07 | 1.00 | 0.00 | 70.46 | 0.00 | 0.00 | 20.30 | 0.00 | 0.00 | 0.00 | 0.61 | n/a |
 
+Two things to read with these tables. `fan_kwh` for the THI-based controllers follows the zone rule (fans on whenever the zone is 1 or higher, i.e. THI ≥ 72), which in the May weeks is all 24 hours, against the timer's fixed 10 hours (09:00–19:00); that is where CoolHerd's +140 % fan energy against the timer comes from. And `hours_above_72` saturates at 24 hours per day for every controller in the May weeks, so it cannot separate them there.
+
 ## CoolHerd against the timer and against THI-only
 
 Percentage change = (coolherd − base) / base × 100; negative is lower than the base. The proposal's targets are stated as hypotheses: heat load and hours above THI 72 at least 25 % lower than the timer, water sprayed and fan energy at least 20 % lower than the timer. Each is marked met or not met on that week's run.
@@ -85,16 +88,31 @@ Percentage change = (coolherd − base) / base × 100; negative is lower than th
 | chennai_jan | water_sprayed_l | 132.00 | 0.70 | -99.5 % | ≥ 20 % lower than timer (hypothesis) | met |
 | chennai_jan | fan_kwh | 9.00 | 20.30 | +125.5 % | ≥ 20 % lower than timer (hypothesis) | not met |
 
+In the shoulder weeks the water hypothesis is "met" only because the THI-based controllers barely fog at all while the timer sprays by the clock (raichur_feb: coolherd 0.00 L/day, thi_only 0.00 L/day, timer 132.00 L/day; chennai_jan: coolherd 0.70 L/day, thi_only 7.60 L/day, timer 132.00 L/day). It says nothing about CoolHerd's gate there.
+
 ### Against `thi_only`
 
-| week | heat_load | hours_above_72 | water_sprayed_l | fan_kwh | ineffective pulses/day thi_only → coolherd | coolherd pulses/day | hypothesis: fewer pulses with under 2 THI points of benefit than THI-only |
-|---|---|---|---|---|---|---|---|
-| raichur_may | +1.9 % | +0.0 % | -87.5 % | +0.0 % | 173.57 → 23.57 | 24.71 | met |
-| chennai_may | +0.4 % | +0.0 % | -93.5 % | +0.0 % | 287.86 → 18.86 | 18.86 | met |
-| raichur_feb | -0.3 % | -2.2 % | n/a | +4.8 % | 0.00 → 0.00 | 0.00 | not met (neither controller fogged) |
-| chennai_jan | +0.0 % | -0.2 % | -90.8 % | +0.4 % | 4.14 → 0.43 | 0.43 | met |
+| week | heat_load | hours_above_72 | water_sprayed_l | fan_kwh | ineffective pulses/day thi_only → coolherd | ineffective fraction thi_only → coolherd | coolherd pulses/day | hypothesis: fewer pulses with under 2 THI points of benefit than THI-only |
+|---|---|---|---|---|---|---|---|---|
+| raichur_may | +1.9 % | +0.0 % | -87.5 % | +0.0 % | 173.57 → 23.57 | 94 % → 95 % | 24.71 | met |
+| chennai_may | +0.4 % | +0.0 % | -93.5 % | +0.0 % | 287.86 → 18.86 | 100 % → 100 % | 18.86 | met |
+| raichur_feb | -0.3 % | -2.2 % | n/a | +4.8 % | 0.00 → 0.00 | n/a → n/a | 0.00 | n/a (neither controller fogged) |
+| chennai_jan | +0.0 % | -0.2 % | -90.8 % | +0.4 % | 4.14 → 0.43 | 100 % → 100 % | 0.43 | met |
 
-A CoolHerd run that fogs very rarely meets the ineffective-pulse hypothesis almost by construction; the pulses column beside it shows how much fogging there was to judge.
+The count-based "met" comes from CoolHerd fogging less, not from a better hit rate: the share of pulses with under 2 THI points of drop is raichur_may: 94 % for thi_only, 95 % for coolherd; chennai_may: 100 % for thi_only, 100 % for coolherd; chennai_jan: 100 % for thi_only, 100 % for coolherd. A CoolHerd run that fogs rarely meets this hypothesis almost by construction.
+
+## CoolHerd pulse breakdown (May weeks)
+
+Pulse starts counted from the traces by the controller's reason code and zone at the pulse start: probe (`why` = probe), zone-2 pass (gate passed in zone 2, needs predicted gain ≥ 2.0), zone-3 pass (gate passed in zone 3, needs ≥ 1.0). Effective = THI drop at the sensor of at least 2 points within the next 12 samples (same rule as `ineffective_pulses`); counts are for the whole 7-day week.
+
+| week | variant | pulses | probe: effective / ineffective | zone-2 pass: effective / ineffective | zone-3 pass: effective / ineffective | other | effective in total |
+|---|---|---|---|---|---|---|---|
+| raichur_may | coolherd | 173 | 4 / 92 | 0 / 22 | 4 / 51 | 0 | 8 |
+| raichur_may | coolherd_no_forecast | 142 | 5 / 91 | 0 / 8 | 1 / 37 | 0 | 6 |
+| raichur_may | coolherd_fixed_model | 1310 | 0 / 0 | 74 / 1151 | 2 / 83 | 0 | 76 |
+| chennai_may | coolherd | 132 | 0 / 68 | 0 / 0 | 0 / 64 | 0 | 0 |
+| chennai_may | coolherd_no_forecast | 145 | 0 / 72 | 0 / 0 | 0 / 73 | 0 | 0 |
+| chennai_may | coolherd_fixed_model | 703 | 0 / 0 | 0 / 1 | 3 / 699 | 0 | 3 |
 
 ## Δ curve (CoolHerd only)
 
@@ -128,9 +146,13 @@ A CoolHerd run that fogs very rarely meets the ineffective-pulse hypothesis almo
 | 3.5 | 35 | 10 | 278.40 | 24.00 | 34.57 | 18.86 | 18.86 | 493.43 | +1.00 |
 | 4 | 40 | 10 | 278.40 | 24.00 | 34.57 | 18.86 | 18.86 | 493.43 | +1.00 |
 
+Above Δ = 1 only the zone-2 gate changes: the zone-3 gate stays at 1.0 THI (`delta_max_d = min(delta_d, 10)`). That is why the Chennai curve is flat from Δ = 1, where CoolHerd's fogging is zone-3 passes and probes, and why the Raichur curve changes little above Δ = 2.
+
 ## Sensitivity to shed parameters (raichur_may)
 
 Each row changes one parameter of the calibrated demo shed and reruns `thi_only` and `coolherd` on the Raichur May week. Change = (coolherd − thi_only) / thi_only × 100.
+
+Water sprayed is fog on-time × the fixed 110 L/h rating (Task 13 metric), so the `m_fog` rows change the twin's spray and hence the controllers' decisions, but not the litres per hour of on-time used to count water.
 
 | shed change | thi_only water (L/day) | coolherd water (L/day) | water change | thi_only heat_load | coolherd heat_load | heat_load change | coolherd pulses/day |
 |---|---|---|---|---|---|---|---|
@@ -155,5 +177,5 @@ Stull at altitude: the largest |Stull wet bulb − iterative wet bulb at 96.6 kP
 - `fig_day_raichur.png`, `fig_day_chennai.png`: 3 May 2022 (IST), outdoor THI and shed THI at the sensor for the four controllers, with each controller's fan and fog commands underneath.
 - `fig_bars.png`: heat load, water sprayed and fan energy per variant and week; bar = mean of the 7 days, whisker = lowest to highest single day.
 - `fig_psychro.png`: May weeks, one arrow per CoolHerd and THI-only pulse from the shed air the sensor read at the pulse start to the shed air at the sample of lowest THI in the next 12 samples (the twin's air one step before each sample, i.e. what that sample read without sensor noise), coloured by the THI change at the sensor, with the saturation curve (humidity ratio at 101.325 kPa).
-- `fig_learning.png`: CoolHerd, May weeks: predicted THI at each pulse start against the lowest THI reached in the next 12 samples, and ε and μ over the week.
+- `fig_learning.png`: CoolHerd, May weeks: the predicted THI after the pulse (THI′, computed at the pulse start) against the lowest THI reached in the next 12 samples, the predicted gain against the achieved drop, and ε and μ over the week.
 - `fig_delta.png`: the Δ curve above. `fig_sensitivity.png`: the sensitivity table above.

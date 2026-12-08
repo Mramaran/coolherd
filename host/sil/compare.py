@@ -88,6 +88,10 @@ SENSITIVITY = (
     ("k_mass × 2", lambda p: dataclasses.replace(p, k_mass=p.k_mass * 2.0)),
 )
 
+PROBE_WAIT = 360                 # CH_PROBE_WAIT, samples
+WHY_FOGGING, WHY_PROBE = ch.WHY_FOGGING, ch.WHY_PROBE
+BREAKDOWN_VARIANTS = ("coolherd", "coolherd_no_forecast", "coolherd_fixed_model")
+
 DELTAS = tuple(i * 0.5 for i in range(9))      # 0, 0.5, ..., 4.0
 
 
@@ -180,6 +184,14 @@ def _fnum(key: str, s: dict) -> str:
     return f"{s[key]:.2f}"
 
 
+def _frac(s: dict) -> float | None:
+    return None if s["pulses"] == 0 else s["ineffective_pulses"] / s["pulses"] * 100.0
+
+
+def _ffrac(x: float | None) -> str:
+    return "n/a" if x is None else f"{x:.0f} %"
+
+
 def _verdict(x: float | None, target: float) -> str:
     if x is None:
         return "n/a"
@@ -221,7 +233,23 @@ def _week_table(matrix: dict, week: str) -> list[str]:
     return out
 
 
-def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
+def pulse_breakdown(rows: list[Row]) -> dict:
+    """Pulse starts by reason and zone; each category is [effective, ineffective] at the 2-point threshold."""
+    out = {"pulses": 0, "probe": [0, 0], "zone2": [0, 0], "zone3": [0, 0], "other": [0, 0]}
+    for k, j in pulses(rows):
+        r = rows[k]
+        if r.why == WHY_PROBE:
+            cat = "probe"
+        elif r.why == WHY_FOGGING and r.zone in (2, 3):
+            cat = f"zone{r.zone}"
+        else:
+            cat = "other"
+        out["pulses"] += 1
+        out[cat][0 if r.thi_d - rows[j].thi_d >= DELTA * 10 else 1] += 1
+    return out
+
+
+def write_report(matrix: dict, curves: dict, sens: list, path: str, breakdown: dict | None = None) -> None:
     weeks = list(OrderedDict.fromkeys(w for (w, _) in matrix))
     L: list[str] = [LABEL, ""]
     L.append("# Controller comparison on the shed twin (SIL)")
@@ -230,8 +258,9 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
              "model output for outdoor air, not station records and not shed air. The controllers are the same "
              "C source that runs on the RA6E2, executed on the PC. Nothing in this report is a measurement. "
              "The shed calibration did not meet the spec section 3.2 acceptance criterion (only 1 of 7 Raichur "
-             "days falls inside all three published ranges, and the twin's THI drop per fogging overshoots the "
-             "published range); see [calibration.md](calibration.md). Read every number below as a model result "
+             "days falls inside all three published ranges; the quantity that misses is the THI drop, "
+             "THI_out − THI_in as the 12:00–16:00 IST mean in the calibration shed, which is above the published "
+             "0.3–1.5 on 6 of 7 days); see [calibration.md](calibration.md). Read every number below as a model result "
              "under a twin that is not accepted, not as evidence about a real shed.")
     L.append("")
     L.append("## Setup")
@@ -241,6 +270,12 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
              "spray rate and every other parameter from the spec table.")
     L.append("- Controller configuration: `config_default()` with Δ = 2 THI points (`delta_d = 20`), "
              "the project default, changed only by the variant named in each row.")
+    L.append("- CoolHerd's gate depends on the zone: in zone 2 a pulse needs a predicted THI gain of at least "
+             "`delta_d` / 10 = 2.0, but in zone 3 (THI ≥ 84) only `delta_max_d` / 10 = 1.0 (`delta_max_d = 10`, "
+             "default). With learning on, a blocked controller also starts a probe pulse after "
+             f"{PROBE_WAIT} consecutive blocked samples (1 hour) if the air has a minimum wet-bulb depression. "
+             "So \"Δ = 2\" does not mean every CoolHerd pulse was predicted to give 2 THI points; the pulse "
+             "breakdown below shows which gate let each pulse through.")
     L.append("- Variants: `timer` (CTL_TIMER), `thermostat` (CTL_THERMO), `thi_only` (CTL_THI), "
              "`coolherd` (defaults), `coolherd_no_forecast` (`use_forecast = 0`), "
              "`coolherd_fixed_model` (`learn = 0`).")
@@ -265,6 +300,12 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
         L.append("")
         L += _week_table(matrix, w)
     L.append("")
+    L.append("Two things to read with these tables. `fan_kwh` for the THI-based controllers follows the zone rule "
+             "(fans on whenever the zone is 1 or higher, i.e. THI ≥ 72), which in the May weeks is all 24 hours, "
+             "against the timer's fixed 10 hours (09:00–19:00); that is where CoolHerd's +140 % fan energy against "
+             "the timer comes from. And `hours_above_72` saturates at 24 hours per day for every controller in the "
+             "May weeks, so it cannot separate them there.")
+    L.append("")
 
     L.append("## CoolHerd against the timer and against THI-only")
     L.append("")
@@ -286,23 +327,61 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
             L.append(f"| {w} | {k} | {b[k]:.2f} | {c[k]:.2f} | {_fpct(x)} | "
                      f"≥ {target:g} % lower than timer (hypothesis) | {_verdict(x, target)} |")
     L.append("")
+    shoulder = [w for w in weeks if w not in MAY_WEEKS and (w, "coolherd") in matrix and (w, "thi_only") in matrix
+                and (w, "timer") in matrix]
+    if shoulder:
+        parts = [f"{w}: coolherd {matrix[(w, 'coolherd')]['water_sprayed_l']:.2f} L/day, thi_only "
+                 f"{matrix[(w, 'thi_only')]['water_sprayed_l']:.2f} L/day, timer "
+                 f"{matrix[(w, 'timer')]['water_sprayed_l']:.2f} L/day" for w in shoulder]
+        L.append("In the shoulder weeks the water hypothesis is \"met\" only because the THI-based controllers "
+                 "barely fog at all while the timer sprays by the clock (" + "; ".join(parts) + "). "
+                 "It says nothing about CoolHerd's gate there.")
+        L.append("")
     L.append("### Against `thi_only`")
     L.append("")
-    L.append("| week | heat_load | hours_above_72 | water_sprayed_l | fan_kwh | ineffective pulses/day thi_only → coolherd | coolherd pulses/day | hypothesis: fewer pulses with under 2 THI points of benefit than THI-only |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| week | heat_load | hours_above_72 | water_sprayed_l | fan_kwh | ineffective pulses/day thi_only → coolherd | ineffective fraction thi_only → coolherd | coolherd pulses/day | hypothesis: fewer pulses with under 2 THI points of benefit than THI-only |")
+    L.append("|---|---|---|---|---|---|---|---|---|")
+    fractions = []
     for w in weeks:
         if (w, "coolherd") not in matrix or (w, "thi_only") not in matrix:
             continue
         c, b = matrix[(w, "coolherd")], matrix[(w, "thi_only")]
         cells = [_fpct(pct(c[k], b[k])) for k in ("heat_load", "hours_above_72", "water_sprayed_l", "fan_kwh")]
-        met = "met" if c["ineffective_pulses"] < b["ineffective_pulses"] else "not met"
         if b["pulses"] == 0 and c["pulses"] == 0:
-            met += " (neither controller fogged)"
+            met = "n/a (neither controller fogged)"
+        else:
+            met = "met" if c["ineffective_pulses"] < b["ineffective_pulses"] else "not met"
+        fb, fc = _frac(b), _frac(c)
+        if fb is not None and fc is not None:
+            fractions.append(f"{w}: {fb:.0f} % for thi_only, {fc:.0f} % for coolherd")
         L.append(f"| {w} | " + " | ".join(cells) +
-                 f" | {b['ineffective_pulses']:.2f} → {c['ineffective_pulses']:.2f} | {c['pulses']:.2f} | {met} |")
+                 f" | {b['ineffective_pulses']:.2f} → {c['ineffective_pulses']:.2f} | "
+                 f"{_ffrac(fb)} → {_ffrac(fc)} | {c['pulses']:.2f} | {met} |")
     L.append("")
-    L.append("A CoolHerd run that fogs very rarely meets the ineffective-pulse hypothesis almost by construction; "
-             "the pulses column beside it shows how much fogging there was to judge.")
+    L.append("The count-based \"met\" comes from CoolHerd fogging less, not from a better hit rate: the share of "
+             "pulses with under 2 THI points of drop is "
+             + ("; ".join(fractions) if fractions else "not available") + ". "
+             "A CoolHerd run that fogs rarely meets this hypothesis almost by construction.")
+    L.append("")
+
+    L.append("## CoolHerd pulse breakdown (May weeks)")
+    L.append("")
+    L.append("Pulse starts counted from the traces by the controller's reason code and zone at the pulse start: "
+             "probe (`why` = probe), zone-2 pass (gate passed in zone 2, needs predicted gain ≥ 2.0), zone-3 pass "
+             f"(gate passed in zone 3, needs ≥ 1.0). Effective = THI drop at the sensor of at least {DELTA:g} "
+             f"points within the next {LOOK_AHEAD} samples (same rule as `ineffective_pulses`); counts are for the "
+             "whole 7-day week.")
+    L.append("")
+    if not breakdown:
+        L.append("No pulse breakdown in this report (traces not given).")
+    else:
+        L.append("| week | variant | pulses | probe: effective / ineffective | zone-2 pass: effective / ineffective | zone-3 pass: effective / ineffective | other | effective in total |")
+        L.append("|---|---|---|---|---|---|---|---|")
+        for (w, v), b in breakdown.items():
+            eff = sum(b[k][0] for k in ("probe", "zone2", "zone3", "other"))
+            L.append(f"| {w} | {v} | {b['pulses']} | {b['probe'][0]} / {b['probe'][1]} | "
+                     f"{b['zone2'][0]} / {b['zone2'][1]} | {b['zone3'][0]} / {b['zone3'][1]} | "
+                     f"{sum(b['other'])} | {eff} |")
     L.append("")
 
     L.append("## Δ curve (CoolHerd only)")
@@ -326,6 +405,11 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
                      f"{s['hours_above_72']:.2f} | {s['water_sprayed_l']:.2f} | {s['pulses']:.2f} | "
                      f"{s['ineffective_pulses']:.2f} | {s0['water_sprayed_l'] - s['water_sprayed_l']:.2f} | "
                      f"{s['heat_load'] - s0['heat_load']:+.2f} |")
+    if curves:
+        L.append("")
+        L.append("Above Δ = 1 only the zone-2 gate changes: the zone-3 gate stays at 1.0 THI "
+                 "(`delta_max_d = min(delta_d, 10)`). That is why the Chennai curve is flat from Δ = 1, where "
+                 "CoolHerd's fogging is zone-3 passes and probes, and why the Raichur curve changes little above Δ = 2.")
     L.append("")
 
     L.append("## Sensitivity to shed parameters (raichur_may)")
@@ -336,6 +420,10 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
     if not sens:
         L.append("No sensitivity runs in this report.")
     else:
+        L.append("Water sprayed is fog on-time × the fixed 110 L/h rating (Task 13 metric), so the `m_fog` rows "
+                 "change the twin's spray and hence the controllers' decisions, but not the litres per hour of "
+                 "on-time used to count water.")
+        L.append("")
         L.append("| shed change | thi_only water (L/day) | coolherd water (L/day) | water change | thi_only heat_load | coolherd heat_load | heat_load change | coolherd pulses/day |")
         L.append("|---|---|---|---|---|---|---|---|")
         base = [("calibrated shed, unchanged", matrix[("raichur_may", "thi_only")], matrix[("raichur_may", "coolherd")])] \
@@ -365,8 +453,9 @@ def write_report(matrix: dict, curves: dict, sens: list, path: str) -> None:
              f"{LOOK_AHEAD} samples (the twin's air one step before each sample, i.e. what that sample read "
              "without sensor noise), coloured by the THI change at the sensor, with the saturation curve "
              "(humidity ratio at 101.325 kPa).")
-    L.append("- `fig_learning.png`: CoolHerd, May weeks: predicted THI at each pulse start against the lowest THI "
-             f"reached in the next {LOOK_AHEAD} samples, and ε and μ over the week.")
+    L.append("- `fig_learning.png`: CoolHerd, May weeks: the predicted THI after the pulse (THI′, computed at the pulse "
+             f"start) against the lowest THI reached in the next {LOOK_AHEAD} samples, the predicted gain against "
+             "the achieved drop, and ε and μ over the week.")
     L.append("- `fig_delta.png`: the Δ curve above. `fig_sensitivity.png`: the sensitivity table above.")
     L.append("")
 
@@ -525,12 +614,12 @@ def fig_psychro(csv_dir: str, path: str) -> None:
 
 
 def fig_learning(csv_dir: str, path: str) -> None:
-    fig, axes = plots.labelled("CoolHerd: predicted against reached THI per pulse; ε and μ", nrows=2, ncols=2)
-    fig.set_size_inches(11, 9)
+    fig, axes = plots.labelled("CoolHerd: predicted against reached THI per pulse; ε and μ", nrows=2, ncols=3)
+    fig.set_size_inches(15, 9)
     for r, w in enumerate(MAY_WEEKS):
         rows = read_csv(os.path.join(csv_dir, f"{w}_coolherd.csv"))
-        ax = axes[r][0]
         ps = pulses(rows)
+        ax, axg = axes[r][0], axes[r][1]
         if ps:
             pred = [rows[k].thp_d / 10 for k, _ in ps]
             got = [rows[j].thi_d / 10 for _, j in ps]
@@ -539,12 +628,23 @@ def fig_learning(csv_dir: str, path: str) -> None:
             ax.plot([lo, hi], [lo, hi], color="0.5", ls="--", lw=1, label="reached = predicted")
             ax.legend(fontsize=7)
             ax.set_title(f"{w}: {len(ps)} pulses", fontsize=9)
+            gain = [rows[k].gain_d / 10 for k, _ in ps]
+            drop = [(rows[k].thi_d - rows[j].thi_d) / 10 for k, j in ps]
+            axg.scatter(gain, drop, s=12, color="tab:purple")
+            lo, hi = min(gain + drop + [0.0]) - 0.2, max(gain + drop) + 0.2
+            axg.plot([lo, hi], [lo, hi], color="0.5", ls="--", lw=1, label="achieved = predicted")
+            axg.axhline(DELTA, color="tab:red", ls=":", lw=1, label=f"{DELTA:g}-point line")
+            axg.legend(fontsize=7)
+            axg.set_title(f"{w}: predicted gain vs achieved drop", fontsize=9)
         else:
-            ax.set_title(f"{w}", fontsize=9)
-            _empty(ax, "no CoolHerd fog pulses in this week")
-        ax.set_xlabel("predicted THI at pulse start")
+            for a in (ax, axg):
+                a.set_title(f"{w}", fontsize=9)
+                _empty(a, "no CoolHerd fog pulses in this week")
+        ax.set_xlabel("predicted THI after the pulse (THI′)")
         ax.set_ylabel(f"lowest THI in next {LOOK_AHEAD} samples")
-        ax = axes[r][1]
+        axg.set_xlabel("predicted gain at pulse start (THI)")
+        axg.set_ylabel(f"achieved drop in next {LOOK_AHEAD} samples (THI)")
+        ax = axes[r][2]
         sub = rows[::60]
         x = [(s.t - rows[0].t) / 86400 for s in sub]
         ax.plot(x, [s.eps_c / 100 for s in sub], label="ε")
@@ -553,6 +653,7 @@ def fig_learning(csv_dir: str, path: str) -> None:
         ax.set_ylabel("value")
         ax.set_title(f"{w}: ε and μ", fontsize=9)
         ax.legend(fontsize=7)
+    fig.subplots_adjust(wspace=0.35, bottom=0.12)
     plots.save(fig, path)
 
 
@@ -630,7 +731,9 @@ def main() -> None:
     print(f"delta curves: {time.time() - t_start:.1f} s")
     sens = sensitivity("raichur_may", shed, days)
     print(f"sensitivity: {time.time() - t_start:.1f} s")
-    write_report(matrix, curves, sens, os.path.join(out_dir, "comparison.md"))
+    breakdown = {(w, v): pulse_breakdown(read_csv(os.path.join(csv_dir, f"{w}_{v}.csv")))
+                 for w in MAY_WEEKS for v in BREAKDOWN_VARIANTS}
+    write_report(matrix, curves, sens, os.path.join(out_dir, "comparison.md"), breakdown)
     fig_day(csv_dir, "raichur_may", "2022-05-03", os.path.join(out_dir, "fig_day_raichur.png"))
     fig_day(csv_dir, "chennai_may", "2022-05-03", os.path.join(out_dir, "fig_day_chennai.png"))
     fig_bars(csv_dir, matrix, os.path.join(out_dir, "fig_bars.png"))
