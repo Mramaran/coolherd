@@ -56,3 +56,15 @@ def test_other_columns_are_counted_not_failed(tmp_path, capsys):
     assert cmp.main(["--trace", _trace(tmp_path, rows)] + ARGS) == 0
     line = next(l for l in capsys.readouterr().out.splitlines() if l.strip().startswith("t_in "))
     assert line.split()[1] == "1" and abs(float(line.split()[2]) - 0.25) < 1e-9
+
+
+def test_a_bad_weather_file_exits_2_without_a_traceback(tmp_path, capsys):
+    trace = _trace(tmp_path, _rows())
+    bad = tmp_path / "wx.csv"
+    bad.write_text("not,a,weather,file\n1,2\n")
+    argv = ["--trace", trace, "--weather", str(bad)] + ARGS[2:]
+    assert cmp.main(argv) == 2
+    assert cmp.main(["--trace", trace, "--weather", str(tmp_path / "missing.csv")] + ARGS[2:]) == 2
+    err = capsys.readouterr().err
+    assert err.count("SIL run failed") == 2 and "Traceback" not in err
+    assert len(err.strip().splitlines()) == 2

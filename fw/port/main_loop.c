@@ -160,9 +160,14 @@ static int at_write(void *ctx, const char *bytes, uint16_t len)
     return uart_write(bytes, len);
 }
 
+/* The queue is cleared when the session comes up and when it goes down: lines left from the previous session
+ * would otherwise take the slots node_on_connect needs for online, stat, BOOT and WDT_RESET (design 4.3 refuses
+ * telemetry while down anyway). After hang, lines already queued are still sent while the session stays up; if it
+ * drops during the hang they are lost, which a hung board is allowed to do. */
 static void at_up(void *ctx)
 {
     (void) ctx;
+    outq_init(&s_q);
     if (!g_hung)
     {
         node_on_connect(&s_node, s_now);
@@ -172,6 +177,7 @@ static void at_up(void *ctx)
 static void at_down(void *ctx)
 {
     (void) ctx;
+    outq_init(&s_q);
     if (!g_hung)
     {
         node_on_disconnect(&s_node);
@@ -228,18 +234,21 @@ static uint32_t probe_now_us(void)
     return ms * 1000U + (uint32_t) (((uint64_t) pos * 100000U) / period);
 }
 
-/* Give the head of the queue to the AT layer when it is free. at_step first, so the publish timer starts from a
- * fresh time (at_publish has no clock of its own). A refusal of a valid line while the channel was free means the
- * UART write was refused (busy): the line stays at the head and is tried again on a later pass. */
-static void drain(uint32_t now)
+/* Give the head of the queue to the AT layer when it is free. at_step first, with the time now, so the publish
+ * timer starts from a fresh time (at_publish has no clock of its own). at_step can bring the session up or down,
+ * which clears the queue, so the head is looked up only after it. A refusal of a valid line while the channel was
+ * free means the UART write was refused (busy): the line stays at the head and is tried again on a later pass. */
+static void drain(void)
 {
-    const outq_item_t *it = outq_peek(&s_q);
-    if (NULL == it || !at_can_send(&s_at))
+    const outq_item_t *it;
+    if (NULL == outq_peek(&s_q) || !at_can_send(&s_at))
     {
         return;
     }
-    at_step(&s_at, now);
-    if (!at_can_send(&s_at))
+    s_now = tick_now_ms();            /* callbacks of this at_step (node_on_connect) see the same time */
+    at_step(&s_at, s_now);
+    it = outq_peek(&s_q);
+    if (NULL == it || !at_can_send(&s_at))
     {
         return;
     }
@@ -317,7 +326,7 @@ void hal_entry(void)
             stat_repeat(s_now);
         }
 
-        drain(s_now);
+        drain();
 
         if (!g_hung)
         {

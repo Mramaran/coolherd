@@ -93,7 +93,11 @@ def main(argv=None) -> int:
         return 2
     print(f"trace: {a.trace}", flush=True)
     print(f"label: {head}")
-    ref = sil_rows(a.weather, a.shed, a.ctl, a.days, a.seed, a.delta_d, a.no_learn)
+    try:
+        ref = sil_rows(a.weather, a.shed, a.ctl, a.days, a.seed, a.delta_d, a.no_learn)
+    except Exception as e:  # any failure of the weather file or the SIL run is bad input, not a comparison result
+        print(f"SIL run failed ({a.weather}): {type(e).__name__}: {e}".splitlines()[0], file=sys.stderr)
+        return 2
     return compare(trace, ref)
 
 

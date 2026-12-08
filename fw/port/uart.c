@@ -3,7 +3,8 @@
  * callback as UART_EVENT_RX_CHAR (r_sci_uart.c, RXI handler) and goes into a 512-byte ring. A write copies the
  * bytes into a 320-byte buffer and starts the driver; the buffer is busy until UART_EVENT_TX_COMPLETE (TEI, the
  * last stop bit has left), not UART_EVENT_TX_DATA_EMPTY (last byte only moved to the shift register).
- * The callback runs at interrupt priority 2 and only moves bytes and counts. */
+ * The callback runs at interrupt priority 2 and only moves bytes and counts. One core, one producer (the
+ * callback) and one consumer (uart_read): compiler barriers order the ring data against the index updates. */
 #include <string.h>
 
 #include "hal_data.h"
@@ -49,6 +50,7 @@ void uart_callback(uart_callback_args_t *p_args)
         else
         {
             s_rx[head] = (uint8_t) p_args->data;
+            __COMPILER_BARRIER();      /* the byte is stored before the new head makes it visible */
             s_rx_head  = next;
         }
     }
@@ -76,6 +78,7 @@ uint16_t uart_read(uint8_t *buf, uint16_t cap)
     uint16_t tail = s_rx_tail;
     uint16_t head = s_rx_head;
 
+    __COMPILER_BARRIER();              /* no s_rx load moves above the head load */
     if (NULL == buf)
     {
         return 0U;
@@ -85,6 +88,7 @@ uint16_t uart_read(uint8_t *buf, uint16_t cap)
         buf[n++] = s_rx[tail];
         tail     = (uint16_t) ((tail + 1U) & (UART_RX_RING - 1U));
     }
+    __COMPILER_BARRIER();              /* the bytes are copied out before the slots are given back */
     s_rx_tail = tail;
     return n;
 }
