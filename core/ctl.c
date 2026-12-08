@@ -18,7 +18,7 @@ void ctl_config_default(ch_config_t *cfg)
     cfg->thr_d[1] = 780;
     cfg->thr_d[2] = 840;
     cfg->hyst_d = 10;
-    cfg->delta_d = 20;
+    cfg->delta_d = 10;
     cfg->delta_max_d = 10;
     cfg->eps0_c = 50u;
     cfg->mu0_c = 100u;

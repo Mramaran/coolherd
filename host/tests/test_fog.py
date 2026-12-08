@@ -48,10 +48,18 @@ def test_drift_before_the_pulse_is_removed():
 
 def test_learning_without_a_response_decays_epsilon_until_fog_is_refused():
     # the reason learning is frozen in REAL mode on the kit: no fogger, no response
-    outs = hold(ch.Controller(), at(13), 4000, 2000, 100)
+    # delta_d=20 pinned: written against the pre-registered 2.0 zone-2 gate (default is 10 since 2026-12-08)
+    outs = hold(ch.Controller(cfg(delta_d=20)), at(13), 4000, 2000, 100)
     assert [outs[k].fog for k in (0, 30, 60)] == [1, 1, 1]
     assert outs[90].fog == 0 and outs[90].why == ch.WHY_BLOCKED        # gain 1.85 < 2.0
     assert abs(outs[90].eps_c - 21) <= 1 and outs[90].mu_c == 100
+
+def test_default_gate_fogs_zone2_when_predicted_gain_is_between_1_and_2():
+    # same dry air as the test above, default config: the 1.0 zone-2 gate passes where 2.0 refused
+    outs = hold(ch.Controller(), at(13), 4000, 2000, 100)
+    o = outs[90]
+    assert o.zone == 2 and 10 <= o.gain_d < 20                          # gain 1.85
+    assert o.fog == 1 and o.why == ch.WHY_FOGGING
 
 def test_probe_pulse_after_a_long_refusal():
     outs = hold(ch.Controller(cfg(eps0_c=5)), at(10), 4000, 2000, 370)  # gain 0.44, depression 17.3

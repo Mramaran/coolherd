@@ -38,8 +38,8 @@ typedef struct {
     uint8_t  reserved;
     int16_t  thr_d[3];       /* THI x10             default 720, 780, 840 */
     int16_t  hyst_d;         /*                     default 10 */
-    int16_t  delta_d;        /* zone 2 gate         default 20 */
-    int16_t  delta_max_d;    /* zone 3 gate         default 10 */
+    int16_t  delta_d;        /* zone 2 gate         default 10 (1.0 THI); post-hoc choice 2026-12-08, pre-registered 20 */
+    int16_t  delta_max_d;    /* zone 3 gate         default 10 (1.0 THI); unchanged, pre-registered 10 */
     uint16_t eps0_c;         /* start value x100    default 50 */
     uint16_t mu0_c;          /* start value x100    default 100 */
     uint16_t severe_thih_d;  /* THI-hours x10       default 1000 */
