@@ -92,3 +92,27 @@ def test_a_power_cycle_offers_every_closed_block_again_and_carries_on():        
     assert seqs(b) == [1, 2]
     b.line("C;src=sim;persist=1;reset=1", 500); fill(b, 3, 550, first=100, base=at(20)); b.line("C;sync=1", 600)
     st = kv(last(b, "stat")); assert (st["lo"], st["hi"], st["boot"]) == ("1", "3", "2") and b.flash.errors == []
+
+# Final review, finding 1: a failed header write must not use up a sequence, and repeated stale
+# acknowledgements must not reset the repeat cap.
+def test_a_failed_header_write_leaves_no_hole_in_the_sequence():
+    n = Node(); n.connect(0); n.tick(50); n.line("C;src=sim;persist=1;reset=1", 60)
+    real_prog, failed = n.flash.prog, []
+    def prog(block, word, value):
+        if block == 3 and word == 1 and not failed:          # sequence 2's header, once
+            failed.append(1); return False
+        return real_prog(block, word, value)
+    n.flash.prog = prog
+    fill(n, 20, 65); n.line("C;sync=1", 70)
+    st = kv(last(n, "stat"))
+    ticks(n, 100, 600)
+    sent = seqs(n)
+    assert failed and sent[:int(st["hi"])] == list(range(1, int(st["hi"]) + 1))
+
+def test_stale_acknowledgements_do_not_restart_the_pass_forever():
+    n = persisted()
+    for ms in range(100, 120000, 100):
+        before = len(lines(n, "log"))
+        n.tick(ms)
+        if len(lines(n, "log")) > before: n.line("A;0", ms)   # a logger stuck below hi answers every block
+    assert seqs(n) == [1, 2] * 4

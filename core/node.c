@@ -209,9 +209,14 @@ static void on_ack(struct node_impl *n, uint32_t seq)
     if (n->ring.hi == 0u) seq = 0u;
     else if (seq < low) seq = low;
     else if (seq > n->ring.hi) seq = n->ring.hi;
-    n->ack = seq;
-    if (n->ack < n->ring.hi) sync_start(n);
-    else if (n->sync_active) sync_done(n);
+    if (seq < n->ring.hi) {
+        /* An unchanged acknowledgement during a pass does not restart it, so the repeat cap holds even when
+           the logger is stuck below hi. */
+        if (!n->sync_active || seq != n->ack) { n->ack = seq; sync_start(n); }
+    } else {
+        n->ack = seq;
+        if (n->sync_active) sync_done(n);
+    }
 }
 
 static void enter_source(struct node_impl *n, uint8_t src, uint32_t now_ms)

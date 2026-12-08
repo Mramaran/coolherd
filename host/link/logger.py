@@ -6,6 +6,7 @@ import dataclasses
 import os
 import re
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -157,7 +158,8 @@ class Logger:
         self.settings = settings
         self.out_dir = out_dir
         self.now = now
-        self.store = BlockStore()
+        path = os.path.join(out_dir, "blocks.csv")
+        self.store = read_blocks(path) if os.path.exists(path) else BlockStore()   # a restart keeps what it held
         self.fw: str | None = None
         self.sync_done = 0
         self.bad_lines = 0
@@ -190,6 +192,11 @@ class Logger:
                 self.conflicts += 1
                 print(f"logger: block {seq} arrived again with different content; the first copy is kept",
                       file=sys.stderr)
+            if result == "new" and self.fw is not None:
+                try:
+                    self.store.write(self.out_dir, self.fw)     # on disk before it is acknowledged
+                except ValueError as e:
+                    print(f"logger: files not written: {e}", file=sys.stderr)
             self._link.publish("in", f"A;{self.store.ack()}")
         elif name == "stat":
             try:
@@ -243,6 +250,11 @@ def main(argv=None) -> int:
         print(e, file=sys.stderr)
         return 2
     lg = Logger(settings, a.out)
+
+    def _term(_sig, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _term)
     lg.start()
     print(f"logger on {settings.host}:{settings.port} as {settings.user}, writing to {a.out} on exit; Ctrl-C stops it")
     try:

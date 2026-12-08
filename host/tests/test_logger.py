@@ -83,3 +83,21 @@ def test_a_malformed_log_line_is_counted_and_not_acknowledged(broker, tmp_path):
     until(lambda: lg.bad_lines == 2)
     assert c.get(0.5) is None and lg.store.ack() == 0
     lg.stop(); c.stop()
+
+# Final review, finding 2: a restarted logger keeps what it already held, and files are written as blocks arrive.
+class _FakeLink:
+    def __init__(self): self.sent = []
+    def publish(self, name, line, retain=False): self.sent.append((name, line))
+
+def test_a_restarted_logger_keeps_its_earlier_blocks_and_writes_as_it_goes(tmp_path):
+    from host.link.mqtt import Settings
+    from host.link.lines import parse_log
+    s = BlockStore(); s.add(*blk(1, 100)); s.add(*blk(2, 114)); s.write(str(tmp_path), "emu-0.2")
+    lg = Logger(Settings("127.0.0.1", 1, "u", "p"), str(tmp_path))
+    assert lg.store.ack() == 2
+    lg._link = _FakeLink(); lg.fw = "emu-0.2"
+    seq, hdr, words = blk(3, 128)
+    lg.handle("log", f"seq={seq};hdr={hdr:08X};rec=" + "".join(f"{w:08X}" for w in words))
+    assert lg._link.sent == [("in", "A;3")]
+    text = (tmp_path / "blocks.csv").read_text().splitlines()
+    assert [l.split(",")[0] for l in text[2:]] == ["1", "2", "3"]

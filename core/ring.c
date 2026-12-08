@@ -77,27 +77,30 @@ void ring_close(ch_ring_t *r)
     bounds(r);
 }
 
+/* The sequence is used up only once both header words are programmed, so a failed write leaves no hole. */
 static int start_block(ch_ring_t *r, uint32_t slot, uint8_t synced, uint8_t sim)
 {
     const ch_store_t *st = r->st;
     uint32_t seq = r->top + 1u;
     uint8_t b;
+    int ok;
     if (seq == 0u) return -1;                          /* 2^32 blocks: not reachable in practice */
     b = block_of(seq);
     ring_close(r);
     if (!(st->is_blank(st->ctx, b, 0u) == 1 && st->is_blank(st->ctx, b, 1u) == 1)) {
-        if (st->erase_block(st->ctx, b) != 0) return -1;
+        if (st->erase_block(st->ctx, b) != 0) { bounds(r); return -1; }
     }
-    r->top = seq;                                      /* the old content is gone from here on */
+    ok = st->is_blank(st->ctx, b, 0u) == 1 &&
+         st->prog_word(st->ctx, b, 0u, loghdr_pack(slot, synced, sim)) == 0 &&
+         st->is_blank(st->ctx, b, 1u) == 1 &&
+         st->prog_word(st->ctx, b, 1u, seq) == 0;
+    if (!ok) { bounds(r); return -1; }                 /* the erased block no longer counts */
+    r->top = seq;
     r->open = 1u;
     r->count = 0u;
     r->synced = synced;
     r->sim = sim;
     bounds(r);
-    if (st->is_blank(st->ctx, b, 0u) != 1) return -1;
-    if (st->prog_word(st->ctx, b, 0u, loghdr_pack(slot, synced, sim)) != 0) return -1;
-    if (st->is_blank(st->ctx, b, 1u) != 1) return -1;
-    if (st->prog_word(st->ctx, b, 1u, seq) != 0) return -1;
     return 0;
 }
 
@@ -111,8 +114,8 @@ int ring_append(ch_ring_t *r, uint32_t slot, uint32_t record, uint8_t synced, ui
     sim = (uint8_t)(sim != 0u);
     if (!r->open || r->count >= CH_BLOCK_RECS || slot != r->last_slot + 1u ||
         synced != r->synced || sim != r->sim) {
-        if (start_block(r, slot, synced, sim) != 0) {
-            r->open = 0u;
+        if (start_block(r, slot, synced, sim) != 0 && start_block(r, slot, synced, sim) != 0) {
+            r->open = 0u;                              /* one retry: the half-written block is erased first */
             return -1;
         }
     }
