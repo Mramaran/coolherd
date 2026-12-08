@@ -45,3 +45,32 @@ fwlib.outq_peek.argtypes = [ctypes.POINTER(Outq)]
 fwlib.outq_peek.restype = ctypes.POINTER(OutqItem)
 fwlib.outq_pop.argtypes = [ctypes.POINTER(Outq)]
 fwlib.outq_pop.restype = None
+
+
+# --- fw/app/leds, fw/app/button ---
+class Leds(ctypes.Structure):                     # leds_t
+    _fields_ = [("beat_ms", ctypes.c_uint32), ("show_ms", ctypes.c_uint32),
+                ("fan", ctypes.c_uint8), ("fog", ctypes.c_uint8), ("pattern", ctypes.c_uint8),
+                ("have_beat", ctypes.c_uint8), ("showing", ctypes.c_uint8), ("show_src", ctypes.c_uint8)]
+
+
+fwlib.leds_init.argtypes = [ctypes.POINTER(Leds)]
+fwlib.leds_init.restype = None
+fwlib.leds_set.argtypes = [ctypes.POINTER(Leds), ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint32]
+fwlib.leds_set.restype = None
+fwlib.leds_show_source.argtypes = [ctypes.POINTER(Leds), ctypes.c_uint8, ctypes.c_uint32]
+fwlib.leds_show_source.restype = None
+fwlib.leds_step.argtypes = [ctypes.POINTER(Leds), ctypes.c_uint32,
+                            ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_uint8)]
+fwlib.leds_step.restype = None
+
+
+class Button(ctypes.Structure):                   # button_t
+    _fields_ = [("down_ms", ctypes.c_uint32), ("stable", ctypes.c_uint8), ("last", ctypes.c_uint8),
+                ("armed", ctypes.c_uint8), ("fired", ctypes.c_uint8)]
+
+
+fwlib.button_init.argtypes = [ctypes.POINTER(Button)]
+fwlib.button_init.restype = None
+fwlib.button_step.argtypes = [ctypes.POINTER(Button), ctypes.c_uint8, ctypes.c_uint32]
+fwlib.button_step.restype = ctypes.c_int
