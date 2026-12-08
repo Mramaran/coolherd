@@ -114,4 +114,31 @@ int proto_format_stat(char *buf, uint16_t cap, const ch_stat_t *s);
 int proto_format_evt_day(char *buf, uint16_t cap, uint32_t t, char src, const char *code,
                          int16_t thi_d, int16_t gain_d, uint32_t day);
 uint16_t proto_stat_size(void);         /* sizeof(ch_stat_t) */
+
+/* Plan 2 (design 4.5, spec 3.3 "Compact flash log"): 62-block log ring over a storage interface.
+   Flash rules: a word is programmed once and only after a blank check, a block is erased whole,
+   a blank word is never read. */
+#define CH_STORE_BLOCKS   64u
+#define CH_BLOCK_WORDS    16u            /* 2 header words + 14 records */
+#define CH_BLOCK_RECS     14u
+#define CH_RING_FIRST     2u             /* blocks 0 and 1 are the state block, Plan 3 */
+#define CH_RING_BLOCKS    62u
+typedef struct {
+    void *ctx;
+    int (*is_blank)(void *ctx, uint8_t block, uint8_t word);                  /* 1 blank, 0 programmed, <0 error */
+    int (*read_word)(void *ctx, uint8_t block, uint8_t word, uint32_t *out);  /* 0 ok */
+    int (*prog_word)(void *ctx, uint8_t block, uint8_t word, uint32_t v);     /* 0 ok */
+    int (*erase_block)(void *ctx, uint8_t block);                             /* 0 ok */
+} ch_store_t;
+typedef struct {
+    const ch_store_t *st;
+    uint32_t top;         /* highest sequence ever started, 0 = none */
+    uint32_t lo, hi;      /* oldest and newest CLOSED sequence that can be read, 0 = none */
+    uint32_t last_slot;
+    uint8_t  open, count, synced, sim;
+} ch_ring_t;
+void ring_init(ch_ring_t *r, const ch_store_t *st);     /* scan; every block found counts as closed */
+int  ring_append(ch_ring_t *r, uint32_t slot, uint32_t record, uint8_t synced, uint8_t sim);   /* 0 ok */
+void ring_close(ch_ring_t *r);                          /* closes the open block if it holds a record */
+int  ring_read(const ch_ring_t *r, uint32_t seq, uint32_t *hdr, uint32_t rec[CH_BLOCK_RECS]);  /* 0 ok */
 #endif
