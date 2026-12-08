@@ -52,3 +52,12 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
   `cd /tmp/claude-1000/coolherd-c1 && PYTHONPATH=<repo> <repo>/.venv/bin/python -m host.sil.compare` (24 runs, 55.9 s).
 - Observed: `diff /tmp/claude-1000/coolherd-c1/docs/results/comparison.md docs/results/comparison.md` printed nothing (exit 0).
 - Result: **PASS**, no difference. No SIL path calls the two new functions.
+
+## Task 2 Step 1 — extended RAM console reaches "OK received": FAIL
+
+- Date: 2026-12-08. Gate: none (SRAM only; flash not written).
+- Done: `tools/board_tests/da16600/main.c` extended (command buffer 320 bytes, reply ring, P005 pulse code that runs only on request; not committed). The ATZ bit-rate sweep before the console loop is unchanged by the edit (checked in the diff). Built and loaded into SRAM with `run.sh`, twice: once after Task 1's backup, and once after the board was unplugged and plugged in again.
+- Observed (both runs, both reads of each): stage "no OK at any setting"; 0 boot bytes; 0 UART errors; 12 bytes received at MDDR 232, 228, 224 and 220 (every second try), nothing at 236, 240, 244, 248, 252. The 12 bytes were overwritten by the next try and are not known. RAM layout: `.result` 0x20000000–0x20000617, `.text` from 0x20000800, no overlap.
+- Earlier on 2026-12-08, before this plan, the unextended console received `OK` to `ATZ` on this board.
+- Result: **FAIL**. Cause not determined. Stopped under the stop rule; no M check run, no module setting changed.
+- Evidence: `tools/board_tests/da16600/build/run.log` (SHA-256 625aef3ea6378229258d87fe367b8a5acc93164ea4feb8992d7e128a7027ffd0).
