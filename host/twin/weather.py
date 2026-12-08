@@ -3,6 +3,7 @@
 Outdoor air from gridded reanalysis, not station data and not shed air.
 """
 import calendar
+import json
 import time as _time
 import math
 import urllib.parse
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from host.twin import psychro
 
 URL = "https://archive-api.open-meteo.com/v1/archive"
+GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 USER_AGENT = "coolherd-sil/1.0"
 
 
@@ -45,6 +47,36 @@ def fetch(lat: float, lon: float, start: str, end: str, path: str) -> None:
         body = resp.read()
     with open(path, "wb") as f:
         f.write(body)
+
+
+def pick_place(results: list[dict], state: str) -> tuple[float, float]:
+    for r in results:
+        if r.get("country_code") == "IN" and r.get("admin1") == state:
+            return (r["latitude"], r["longitude"])
+    cands = [str(r.get("admin1")) for r in results]
+    raise WeatherError(f"no Indian place in state {state!r}; candidates' admin1: {cands}")
+
+
+def geocode(name: str, state: str) -> tuple[float, float]:
+    query = urllib.parse.urlencode({"name": name, "count": 10, "language": "en", "format": "json"})
+    req = urllib.request.Request(GEO_URL + "?" + query, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        if resp.status != 200:
+            raise WeatherError(f"HTTP {resp.status} from {GEO_URL}")
+        body = json.loads(resp.read())
+    if "results" not in body:
+        raise WeatherError(f"geocoding found no results for {name!r}")
+    return pick_place(body["results"], state)
+
+
+def grid_cell(path: str) -> tuple[float, float]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        lat, lon = lines[1].split(",")[:2]
+        return (float(lat), float(lon))
+    except (OSError, IndexError, ValueError) as e:
+        raise WeatherError(f"{path}: cannot read grid cell from line 2: {e}") from None
 
 
 _COLUMNS = ("temperature_2m", "relative_humidity_2m", "shortwave_radiation", "wind_speed_10m")
@@ -131,3 +163,9 @@ def load(path: str, tz_offset_s: int = 19800) -> Weather:
     if len(epochs) < 2:
         raise WeatherError(f"{path}: need at least 2 rows, found {len(epochs)}")
     return Weather(epochs, t, w, g, wind)
+
+
+def check_season_coverage(weather: Weather, start: int, days: int, path: str) -> None:
+    need_end = start + days * 86400 - 10
+    if weather.start > start or weather.end < need_end:
+        raise WeatherError(f"{path}: covers {weather.start}..{weather.end}, season needs {start}..{need_end}")
