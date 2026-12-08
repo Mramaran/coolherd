@@ -35,3 +35,13 @@ def broker():
     yield b
     br.stop(b)
     shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture
+def emu(broker):
+    from host.link.emu import Emulator
+
+    e = Emulator(broker.settings)
+    e.start()
+    yield e
+    e.stop()
