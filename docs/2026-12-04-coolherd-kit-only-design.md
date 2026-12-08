@@ -429,6 +429,8 @@ OUTBOUND (board -> broker), integers only
   <u>/ch/lwt    last-will "offline" (the driver supports a last-will topic and message [F])
 ```
 
+> **Amendment, 8 December 2026 (Plan 2).** The telemetry line ends with two more fields, `;g=<predicted gain, tenths>;ev=<event bit mask>`, so one message per step carries everything the twin needs. The `YIELD_ADVISORY` event line ends with `;day=<local day index>`. The `stat` line is defined in `docs/2026-12-08-coolherd-plan2-mqtt-design.md`, section 4.3. Worst-case outbound line: 200 characters (`stat`); telemetry 171.
+
 Alert wording is not in the firmware. The board sends a code; the dashboard holds the Tamil, Hindi and English strings. That keeps three languages out of 256 KB and lets a translator fix text without reflashing [call].
 
 **Time.** The board has no clock of its own worth trusting (the on-chip 32.768 kHz oscillator is ±10 % [H]). In SIM, time comes inside each sample. In REAL, the PC logger sends `C;time=<epoch>` whenever it sees the board's `stat` message at connect. Until then the board counts from boot and marks its log blocks "unsynced". The driver also offers SNTP [F], which needs internet and is not relied on.

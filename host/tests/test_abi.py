@@ -19,3 +19,6 @@ def test_defaults():
 
 def test_msg_size_matches_c():
     assert ch.lib.proto_abi_size() == ctypes.sizeof(ch.Msg)
+
+def test_stat_size_matches_c():
+    assert ch.lib.proto_stat_size() == ctypes.sizeof(ch.Stat)

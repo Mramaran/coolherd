@@ -60,7 +60,18 @@ class Msg(ctypes.Structure):
                 ("ack_seq", ctypes.c_uint32), ("type", ctypes.c_uint8)]
 
 
+class Stat(ctypes.Structure):
+    _fields_ = [("fw", ctypes.c_char_p),
+                ("boot", ctypes.c_uint32), ("wdt", ctypes.c_uint32), ("rej", ctypes.c_uint32),
+                ("lo", ctypes.c_uint32), ("hi", ctypes.c_uint32), ("ack", ctypes.c_uint32),
+                ("thr_d", ctypes.c_int16 * 3), ("delta_d", ctypes.c_int16),
+                ("eps_c", ctypes.c_uint16), ("mu_c", ctypes.c_uint16),
+                ("src", ctypes.c_char), ("ctl", ctypes.c_char),
+                ("learn", ctypes.c_uint8), ("persist", ctypes.c_uint8), ("ts", ctypes.c_uint8)]
+
+
 LINE_MAX = 160
+OUT_MAX = 224
 MSG_BAD, MSG_SAMPLE, MSG_CMD, MSG_ACK = range(4)
 SRC_REAL, SRC_SIM, SRC_DEMO = range(3)
 CMD_SRC = 1 << 0
@@ -131,6 +142,13 @@ def _load():
     lib.proto_format_log.restype = ctypes.c_int
     lib.proto_abi_size.argtypes = []
     lib.proto_abi_size.restype = ctypes.c_uint16
+    lib.proto_format_stat.argtypes = [ctypes.c_char_p, ctypes.c_uint16, P(Stat)]
+    lib.proto_format_stat.restype = ctypes.c_int
+    lib.proto_format_evt_day.argtypes = [ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_char,
+                                         ctypes.c_char_p, ctypes.c_int16, ctypes.c_int16, ctypes.c_uint32]
+    lib.proto_format_evt_day.restype = ctypes.c_int
+    lib.proto_stat_size.argtypes = []
+    lib.proto_stat_size.restype = ctypes.c_uint16
     return lib
 
 

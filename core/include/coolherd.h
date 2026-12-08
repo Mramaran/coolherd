@@ -97,4 +97,20 @@ int proto_format_tel(char *buf, uint16_t cap, const ch_sample_t *s, const ch_out
 int proto_format_evt(char *buf, uint16_t cap, uint32_t t, char src, const char *code, int16_t thi_d, int16_t gain_d);
 int proto_format_log(char *buf, uint16_t cap, uint32_t seq, uint32_t hdr, const uint32_t *rec, uint8_t nrec);
 uint16_t proto_abi_size(void);          /* sizeof(ch_msg_t) */
+
+/* Plan 2 (design 4.3): status line, advisory day, outbound size limit. */
+#define CH_OUT_MAX 224u                 /* every outbound line fits, terminator included */
+#define CH_FW_MAX  23u                  /* characters in a firmware name */
+typedef struct {
+    const char *fw;                     /* [A-Za-z0-9._-], 1..CH_FW_MAX characters */
+    uint32_t boot, wdt, rej, lo, hi, ack;
+    int16_t  thr_d[3], delta_d;
+    uint16_t eps_c, mu_c;
+    char     src, ctl;                  /* 'S'|'R'|'D' and 'C'|'T'|'H'|'I' */
+    uint8_t  learn, persist, ts;
+} ch_stat_t;
+int proto_format_stat(char *buf, uint16_t cap, const ch_stat_t *s);
+int proto_format_evt_day(char *buf, uint16_t cap, uint32_t t, char src, const char *code,
+                         int16_t thi_d, int16_t gain_d, uint32_t day);
+uint16_t proto_stat_size(void);         /* sizeof(ch_stat_t) */
 #endif

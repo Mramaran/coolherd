@@ -75,6 +75,11 @@ static int parse_sample(const span_t *f, size_t nf, ch_msg_t *m)
     return 1;
 }
 
+static int parse_one(span_t v)
+{
+    return v.n == 1u && v.p[0] == '1';
+}
+
 static int parse_flag(span_t v, uint8_t *out)
 {
     if (v.n != 1u || (v.p[0] != '0' && v.p[0] != '1')) return 0;
@@ -142,10 +147,9 @@ static int parse_field(span_t f, ch_cmd_t *c)
         if (!parse_uint(val, 32767u, &x)) return 0;
         c->delta_d = (int16_t)x;
     } else if (span_is(key, "reset")) {
-        uint8_t tmp;
         bit = CH_CMD_RESET;
         if (c->present & bit) return 0;
-        if (!parse_flag(val, &tmp)) return 0;
+        if (!parse_one(val)) return 0;
     } else if (span_is(key, "learn")) {
         bit = CH_CMD_LEARN;
         if (c->present & bit) return 0;
@@ -155,15 +159,13 @@ static int parse_field(span_t f, ch_cmd_t *c)
         if (c->present & bit) return 0;
         if (!parse_flag(val, &c->persist)) return 0;
     } else if (span_is(key, "sync")) {
-        uint8_t tmp;
         bit = CH_CMD_SYNC;
         if (c->present & bit) return 0;
-        if (!parse_flag(val, &tmp)) return 0;
+        if (!parse_one(val)) return 0;
     } else if (span_is(key, "hang")) {
-        uint8_t tmp;
         bit = CH_CMD_HANG;
         if (c->present & bit) return 0;
-        if (!parse_flag(val, &tmp)) return 0;
+        if (!parse_one(val)) return 0;
     } else if (span_is(key, "fault")) {
         bit = CH_CMD_FAULT;
         if (c->present & bit) return 0;
@@ -299,25 +301,83 @@ int proto_format_tel(char *buf, uint16_t cap, const ch_sample_t *s, const ch_out
         put_s(&c, ";eps=");  put_u(&c, o->eps_c);
         put_s(&c, ";mu=");   put_u(&c, o->mu_c);
         put_s(&c, ";flt=");  put_u(&c, o->fault);
+        put_s(&c, ";g=");    put_i(&c, o->gain_d);
+        put_s(&c, ";ev=");   put_u(&c, o->events);
     }
     return cur_close(&c);
+}
+
+static void put_evt(cur_t *c, uint32_t t, char src, const char *code, int16_t thi_d, int16_t gain_d)
+{
+    if (code == NULL || code[0] == '\0' || !tag_ok(src)) c->ok = 0;
+    if (!c->ok) return;
+    put_s(c, "t=");     put_u(c, t);
+    put_s(c, ";src=");  put_c(c, src);
+    put_s(c, ";code=");
+    for (const char *p = code; c->ok && *p != '\0'; p++) {
+        if (!tag_ok(*p)) c->ok = 0;
+        else put_c(c, *p);
+    }
+    put_s(c, ";thi=");  put_i(c, thi_d);
+    put_s(c, ";gain="); put_i(c, gain_d);
 }
 
 int proto_format_evt(char *buf, uint16_t cap, uint32_t t, char src, const char *code, int16_t thi_d, int16_t gain_d)
 {
     cur_t c;
     if (!cur_open(&c, buf, cap)) return -1;
-    if (code == NULL || code[0] == '\0' || !tag_ok(src)) c.ok = 0;
+    put_evt(&c, t, src, code, thi_d, gain_d);
+    return cur_close(&c);
+}
+
+int proto_format_evt_day(char *buf, uint16_t cap, uint32_t t, char src, const char *code,
+                         int16_t thi_d, int16_t gain_d, uint32_t day)
+{
+    cur_t c;
+    if (!cur_open(&c, buf, cap)) return -1;
+    put_evt(&c, t, src, code, thi_d, gain_d);
+    put_s(&c, ";day=");  put_u(&c, day);
+    return cur_close(&c);
+}
+
+static int fw_char_ok(char ch)
+{
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+           ch == '.' || ch == '_' || ch == '-';
+}
+
+int proto_format_stat(char *buf, uint16_t cap, const ch_stat_t *s)
+{
+    cur_t c;
+    if (!cur_open(&c, buf, cap)) return -1;
+    if (s == NULL || s->fw == NULL || !tag_ok(s->src) || !tag_ok(s->ctl)) c.ok = 0;
     if (c.ok) {
-        put_s(&c, "t=");     put_u(&c, t);
-        put_s(&c, ";src=");  put_c(&c, src);
-        put_s(&c, ";code=");
-        for (const char *p = code; c.ok && *p != '\0'; p++) {
-            if (!tag_ok(*p)) c.ok = 0;
-            else put_c(&c, *p);
+        size_t n = 0;
+        while (n <= CH_FW_MAX && s->fw[n] != '\0') {
+            if (!fw_char_ok(s->fw[n])) { c.ok = 0; break; }
+            n++;
         }
-        put_s(&c, ";thi=");  put_i(&c, thi_d);
-        put_s(&c, ";gain="); put_i(&c, gain_d);
+        if (n == 0u || n > CH_FW_MAX) c.ok = 0;
+    }
+    if (c.ok) {
+        put_s(&c, "fw=");       put_s(&c, s->fw);
+        put_s(&c, ";src=");     put_c(&c, s->src);
+        put_s(&c, ";ctl=");     put_c(&c, s->ctl);
+        put_s(&c, ";thr=");     put_i(&c, s->thr_d[0] / 10);
+        put_c(&c, ':');         put_i(&c, s->thr_d[1] / 10);
+        put_c(&c, ':');         put_i(&c, s->thr_d[2] / 10);
+        put_s(&c, ";delta=");   put_i(&c, s->delta_d);
+        put_s(&c, ";learn=");   put_u(&c, s->learn);
+        put_s(&c, ";persist="); put_u(&c, s->persist);
+        put_s(&c, ";ts=");      put_u(&c, s->ts);
+        put_s(&c, ";eps=");     put_u(&c, s->eps_c);
+        put_s(&c, ";mu=");      put_u(&c, s->mu_c);
+        put_s(&c, ";boot=");    put_u(&c, s->boot);
+        put_s(&c, ";wdt=");     put_u(&c, s->wdt);
+        put_s(&c, ";rej=");     put_u(&c, s->rej);
+        put_s(&c, ";lo=");      put_u(&c, s->lo);
+        put_s(&c, ";hi=");      put_u(&c, s->hi);
+        put_s(&c, ";ack=");     put_u(&c, s->ack);
     }
     return cur_close(&c);
 }
@@ -337,3 +397,4 @@ int proto_format_log(char *buf, uint16_t cap, uint32_t seq, uint32_t hdr, const 
 }
 
 uint16_t proto_abi_size(void) { return (uint16_t)sizeof(ch_msg_t); }
+uint16_t proto_stat_size(void) { return (uint16_t)sizeof(ch_stat_t); }
