@@ -1,6 +1,6 @@
 # CoolHerd Plan 2: MQTT link, board node, logger and dashboard — design
 
-Date: 8 December 2026. Status: draft for approval. Nothing in this document has been built.
+Date: 8 December 2026. Status: approved by the team on 8 December 2026, with the five open questions in section 6 left at their proposed defaults. Nothing in this document has been built.
 
 Parent spec: `docs/2026-12-04-coolherd-kit-only-design.md` (section numbers below refer to it). Plan 1 (`docs/superpowers/plans/2026-12-04-coolherd-pc-core-and-twin.md`) is done and is reused, not rewritten.
 
@@ -94,7 +94,7 @@ dashboard/       static page: index.html, app.js, proto.js, strings.json, vendor
 
 ### 4.2 The node (`core/node.c`) [call]
 
-The node is driven by four calls and talks to the outside through a table of callbacks. It never blocks and never reads a clock itself.
+The node is driven by the calls below and talks to the outside through a table of callbacks. It never blocks and never reads a clock itself. A fifth call, `node_on_disconnect(node)`, only tells it the MQTT session is down, so that no log block is sent into nothing. `node_init` also takes `now_ms`, the start of the device clock.
 
 | Call | When | Does |
 |---|---|---|
@@ -104,6 +104,8 @@ The node is driven by four calls and talks to the outside through a table of cal
 | `node_tick(node, now_ms)` | every 100 ms of wall-clock time | REAL 10 s tick, SIM timeout, sync pacing and resend |
 
 Callbacks supplied by the emulator now and by `port/` later: `publish(topic_id, line, retain)`, `read_real(&t_c, &rh_c) -> ok`, `set_outputs(fan, fog, pattern)`, `hang()`, and the four storage operations used by `ring.c`.
+
+`pattern` in `set_outputs` is a bit mask (fog refused, alert, fail-safe), because LED1 and LED2 can each carry a blink pattern at the same time [spec 3.4]. A sample that arrives while the source is not SIM is ignored and counted in `rej`.
 
 **Calling contract** [call]. The node is not re-entrant: all four calls come from one task. On the board that is the control task; the comms task hands received lines to it through the downlink queue, as spec 3.3 already has it. `publish` must return at once: it queues the line or reports that the queue is full, and never waits for the network. A dropped telemetry or event line is acceptable (the twin resends its sample); log blocks are covered by the acknowledgement.
 
@@ -148,7 +150,7 @@ Unchanged from spec 3.3 except where stated. `<u>` is the MQTT user name. QoS 0 
 n=4320;t=1651386600;src=S;ctl=C;T=3300;H=8000;thi=877;tw=3001;thp=869;fc=881;z=3;fan=1;fog=0;why=2;eps=61;mu=140;flt=0;g=8;ev=2
 ```
 
-`g` is the predicted gain in tenths of a THI point (`gain_d`), `ev` is the event bit mask of that sample in decimal. Worst-case length becomes 171 characters. Plan 3 must give the publish buffer at least 176 bytes. The spec's section 3.3 gets a dated amendment note in the same commit that changes the formatter.
+`g` is the predicted gain in tenths of a THI point (`gain_d`), `ev` is the event bit mask of that sample in decimal. Worst-case length becomes 171 characters. The longest outbound line is `stat` at 200 characters, so Plan 3 must give the publish buffer at least 224 bytes (`CH_OUT_MAX`). The spec's section 3.3 gets a dated amendment note in the same commit that changes the formatter.
 
 **Zone during a fault [call].** A fail-safe sample reports the zone the controller was in before the fault, not 0. Fan, fog, `why=5` and `flt=1` are unchanged. This is a telemetry correction; it does not alter any decision, and SIL results are unaffected because SIL never feeds invalid samples.
 
@@ -251,14 +253,14 @@ One static page, plain HTML, CSS and JavaScript, no build step, no framework [ca
 | Validation of `thr` and `delta` | 4.2 command table, in `node.c` |
 | Zone in telemetry during a sensor fault | 4.3, a small change in `ctl.c` |
 | Relay chatter after a fail-safe | Not changed in Plan 2. A test pins the behaviour described in section 2 as it is today, with a comment saying it is a known limitation, and the design states it here. See open question 3 |
-| Payload risk 4 | 4.3 character rule and length test; 176-byte buffer requirement for Plan 3 |
+| Payload risk 4 | 4.3 character rule and length test; 224-byte buffer requirement for Plan 3 |
 
 ---
 
 ## 5. What Plan 3 gets from this
 
 - `core/node.c` and `core/ring.c` to link as they are, with the callback table as the whole porting surface.
-- Buffer sizes: telemetry up to 171 characters, log line 144, inbound line limit 159.
+- Buffer sizes: `stat` up to 200 characters, telemetry 171, log line 144; one 224-byte outbound buffer covers all. Inbound line limit 159.
 - A twin, logger and dashboard that already speak to a broker with a user name and password on 1883, with the HIL label switched on by the firmware's `fw=ra6e2-` prefix.
 - Still to be proved on the board, none of it assumed here: MQTT through the DA16600 at all, retained publishes and the retained last-will, QoS, the 100 ms tick, and whether a 171-character publish passes the AT interface.
 
