@@ -1,0 +1,67 @@
+/* core/include/coolherd.h */
+#ifndef COOLHERD_H
+#define COOLHERD_H
+#include <stdint.h>
+
+#define CH_SAMPLE_PERIOD_S  10u
+#define CH_PULSE_ON         6u     /* samples */
+#define CH_PULSE_OFF        24u
+#define CH_SETTLE           12u    /* samples from pulse start searched for the trough */
+#define CH_DRIFT_WIN        6u     /* samples before a pulse used to estimate drift */
+#define CH_FC_MEANS         30u    /* one-minute means kept */
+#define CH_SAMPLES_PER_MIN  6u
+#define CH_FC_HORIZON_MIN   30u
+#define CH_PROBE_WAIT       360u
+#define CH_SLOT_S           900u
+#define CH_GAP_S            120u   /* a forward jump above this, or any backward step, is a discontinuity */
+#define CH_STATE_BYTES      512u
+
+enum { CH_CTL_COOLHERD = 0, CH_CTL_TIMER = 1, CH_CTL_THERMO = 2, CH_CTL_THI = 3 };
+enum { CH_WHY_NONE = 0, CH_WHY_FOGGING = 1, CH_WHY_BLOCKED = 2, CH_WHY_OFF_PHASE = 3,
+       CH_WHY_PROBE = 4, CH_WHY_FAILSAFE = 5, CH_WHY_PRECOOL = 6 };
+enum { CH_EVT_ZONE = 1 << 0, CH_EVT_FOG_BLOCKED = 1 << 1, CH_EVT_HEAT_SEVERE = 1 << 2,
+       CH_EVT_SENSOR_FAULT = 1 << 3, CH_EVT_FAILSAFE_ON = 1 << 4,
+       CH_EVT_NIGHT_NO_RECOVERY = 1 << 5, CH_EVT_YIELD_ADVISORY = 1 << 6 };
+
+typedef struct {
+    uint32_t n;        /* sequence number */
+    uint32_t t;        /* epoch seconds */
+    int16_t  t_c;      /* degC x100 */
+    uint16_t rh_c;     /* %RH x100 */
+    uint8_t  valid;    /* 0 = sensor fault */
+} ch_sample_t;
+
+typedef struct {
+    uint8_t  ctl;            /* CH_CTL_*            default CH_CTL_COOLHERD */
+    uint8_t  learn;          /* update eps and mu   default 1 */
+    uint8_t  use_forecast;   /* pre-cooling         default 1 */
+    uint8_t  reserved;
+    int16_t  thr_d[3];       /* THI x10             default 720, 780, 840 */
+    int16_t  hyst_d;         /*                     default 10 */
+    int16_t  delta_d;        /* zone 2 gate         default 20 */
+    int16_t  delta_max_d;    /* zone 3 gate         default 10 */
+    uint16_t eps0_c;         /* start value x100    default 50 */
+    uint16_t mu0_c;          /* start value x100    default 100 */
+    uint16_t severe_thih_d;  /* THI-hours x10       default 1000 */
+    int32_t  tz_offset_s;    /*                     default 19800 */
+} ch_config_t;
+
+typedef struct {
+    uint32_t n;
+    uint32_t log_slot;       /* valid when log_ready */
+    uint32_t log_record;     /* valid when log_ready */
+    uint32_t advisory_day;   /* local day index of the expected yield drop; valid with CH_EVT_YIELD_ADVISORY */
+    int16_t  thi_d, tw_c, thp_d, fc_d, gain_d;
+    uint16_t eps_c, mu_c, events, thih_today_d;
+    uint8_t  zone, why, fan, fog, fault, alert, log_ready, reserved;
+} ch_out_t;
+
+typedef struct { uint32_t w[CH_STATE_BYTES / 4u]; } ch_state_t;   /* opaque storage */
+
+void     ctl_config_default(ch_config_t *cfg);
+uint32_t ctl_state_size(void);                     /* sizeof(ch_state_t) */
+void     ctl_abi_sizes(uint16_t out[3]);           /* sizeof sample, config, out */
+void     ctl_init(ch_state_t *st, const ch_config_t *cfg);        /* full reset */
+void     ctl_set_config(ch_state_t *st, const ch_config_t *cfg);  /* keeps learned state */
+void     ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out);
+#endif
