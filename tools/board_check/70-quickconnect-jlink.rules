@@ -1,0 +1,5 @@
+# On-board J-Link of the QuickConnect RA6E2 kit (USB 1366:1024).
+# Must sort before 73-seat-late.rules, which applies the uaccess tag.
+# GROUP=plugdev is a fallback that works regardless of rule order.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1366", ATTR{idProduct}=="1024", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1366", ATTRS{idProduct}=="1024", MODE="0660", GROUP="plugdev", TAG+="uaccess"
