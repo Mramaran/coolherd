@@ -116,3 +116,19 @@ def test_stale_acknowledgements_do_not_restart_the_pass_forever():
         n.tick(ms)
         if len(lines(n, "log")) > before: n.line("A;0", ms)   # a logger stuck below hi answers every block
     assert seqs(n) == [1, 2] * 4
+
+# Final review, minor 3: acknowledgements that arrive a few ticks late do not make the node resend.
+def test_late_acknowledgements_do_not_cause_resends():
+    n = Node(); n.connect(0); n.tick(50); n.line("C;src=sim;persist=1;reset=1", 60)
+    fill(n, 31, 65, step_s=1800); n.line("C;sync=1", 70)          # 30 blocks
+    got, pending, ms, done0 = set(), [], 100, codes(n).count("SYNC_DONE")
+    while codes(n).count("SYNC_DONE") == done0 and ms < 60000:
+        before = len(lines(n, "log")); n.tick(ms)
+        for l in lines(n, "log")[before:]: pending.append((ms + 300, parse_log(l)[0]))
+        for due, seq in [p for p in pending if p[0] <= ms]:
+            pending.remove((due, seq)); got.add(seq)
+            ack = 0
+            while ack + 1 in got: ack += 1
+            n.line(f"A;{ack}", ms)
+        ms += 100
+    assert seqs(n) == list(range(1, 31)) and codes(n).count("SYNC_DONE") == done0 + 1

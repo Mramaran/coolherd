@@ -45,3 +45,6 @@ test('staleness and dates', () => {
   assert.equal(p.isStale(0, 30000), false); assert.equal(p.isStale(0, 30001), true);
   assert.equal(p.dayToDate(19117), '2022-05-05');
 });
+test('a day index out of range gives a placeholder, not an exception', () => {
+  assert.equal(p.dayToDate(1e12), '?'); assert.equal(p.dayToDate(-1), '?'); assert.equal(p.dayToDate(NaN), '?');
+});

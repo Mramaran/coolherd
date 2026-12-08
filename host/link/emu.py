@@ -103,6 +103,9 @@ class Emulator:
             return self._inject.get_nowait()
         except queue.Empty:
             pass
+        if self._link.lost.is_set():
+            time.sleep(timeout)
+            return None
         m = self._link.get(timeout)
         if m is None:
             return None
@@ -120,10 +123,27 @@ class Emulator:
     def _run(self):
         node = self.node
         node.connect(_now_ms())
+        node.connected_flag = True
         next_tick = time.monotonic() + TICK_S
         hang_until = None
+        retry_at = 0.0
         while not self._stop.is_set():
-            line = self._inbound(max(0.0, min(TICK_S, next_tick - time.monotonic())))
+            if self._link.lost.is_set():                       # the broker went away: as the module would, retry
+                if node.connected_flag:
+                    node.disconnect()
+                    node.connected_flag = False
+                    print("emulator: lost the broker connection; retrying", file=sys.stderr)
+                if time.monotonic() >= retry_at:
+                    retry_at = time.monotonic() + 1.0
+                    if self._link.reconnect(1.0):
+                        node.connect(_now_ms())
+                        node.connected_flag = True
+                        print("emulator: connected again", file=sys.stderr)
+            if hang_until is not None:
+                wait = TICK_S                                  # a hung MCU: wait, do not spin
+            else:
+                wait = max(0.0, min(TICK_S, next_tick - time.monotonic()))
+            line = self._inbound(wait)
             if hang_until is not None:
                 if time.monotonic() >= hang_until:          # the watchdog bites: reset on the same flash
                     self.boot += 1
@@ -131,6 +151,7 @@ class Emulator:
                     self._save_boot()
                     node = self.node = self._new_node(RESET_WDT)
                     node.connect(_now_ms())
+                    node.connected_flag = not self._link.lost.is_set()
                     hang_until = None
                     next_tick = time.monotonic() + TICK_S
                 continue                                    # a hung MCU drops what it receives

@@ -101,8 +101,11 @@ class BlockStore:
 
     def write(self, out_dir: str, fw: str) -> list[str]:
         recs = self.records()
-        any_sim = any(_hdr_fields(h)[2] for h, _ in self._blocks.values())
-        labels = {"blocks": label_for(fw, "S" if any_sim else "R")}
+        block_srcs = sorted({"S" if _hdr_fields(h)[2] else "R" for h, _ in self._blocks.values()}) or ["R"]
+        if len(block_srcs) == 1:
+            labels = {"blocks": label_for(fw, block_srcs[0])}
+        else:                                   # both sources in one file: name both labels, each verbatim
+            labels = {"blocks": f"S blocks: {label_for(fw, 'S')}; R blocks: {label_for(fw, 'R')}"}
         srcs = sorted({r.src for r in recs})
         for s in srcs:
             labels[s] = label_for(fw, s)              # raises before anything is written
@@ -175,7 +178,16 @@ class Logger:
         self._thread.start()
 
     def _run(self):
+        retry_at = 0.0
         while not self._stop.is_set():
+            if self._link.lost.is_set():
+                if time.monotonic() >= retry_at:
+                    retry_at = time.monotonic() + 1.0
+                    print("logger: lost the broker connection; retrying", file=sys.stderr)
+                    if self._link.reconnect(1.0):
+                        print("logger: connected again", file=sys.stderr)
+                time.sleep(0.1)
+                continue
             m = self._link.get(0.1)
             if m is not None:
                 self.handle(*m)

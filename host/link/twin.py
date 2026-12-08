@@ -65,11 +65,16 @@ class _Board:
         self.rtt_ms: list[float] = []
         self._last_pub: float | None = None
 
+    def _check_link(self):
+        if self.link.lost.is_set():
+            raise LinkError("lost the connection to the broker")
+
     def setup(self, line: str, want: dict[str, str], timeout: float) -> str:
         end = time.monotonic() + timeout
         first = None
         while first is None:
             m = self.link.get(max(0.0, end - time.monotonic()))
+            self._check_link()
             if m is None:
                 raise LinkError("no stat from the board")
             if m[0] == "stat":
@@ -80,6 +85,7 @@ class _Board:
         seen = 0
         while True:
             m = self.link.get(max(0.0, end - time.monotonic()))
+            self._check_link()
             if m is None:
                 if seen == 0:
                     raise LinkError("no stat from the board in answer to the setup line")
@@ -106,6 +112,7 @@ class _Board:
         sent_at, resends = t0, 0
         while True:
             m = self.link.get(max(0.0, sent_at + self.resend_s - time.monotonic()))
+            self._check_link()
             if m is None:
                 if resends >= self.max_resend:
                     raise LinkError(f"no telemetry for sample {n} after {resends} resends")
@@ -138,6 +145,8 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
         out: str | None = None) -> Result:
     line = setup_line(cfg, persist)
     count = round(days * sil.SAMPLES_PER_DAY)
+    if out is not None:                       # an old trace at this path never survives a run that fails early
+        _write([], out, f"INCOMPLETE after 0 of {count} samples; the run did not start")
     link = Link(settings, "twin-" + secrets.token_hex(4))
     link.start(subscribe=("tel", "stat"))
     rows: list[Row] = []
@@ -148,7 +157,7 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
         try:
             for r in sil.iter_run(weather, shed, cfg, start, days, seed, stepper=board.step):
                 rows.append(r)
-        except LinkError:
+        except BaseException:                 # LinkError, ValueError, Ctrl-C: the trace says it is incomplete
             if out is not None and rows:
                 _write(rows, out, f"INCOMPLETE after {len(rows)} of {count} samples; {label}")
             raise
@@ -200,9 +209,12 @@ def main(argv=None) -> int:
     try:
         res = run(settings, wx, sil._SHED[a.shed], cfg, wx.start, a.days, a.seed, speed=a.speed,
                   persist=a.persist, out=a.out)
-    except LinkError as e:
+    except (LinkError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("stopped; the trace says INCOMPLETE", file=sys.stderr)
+        return 130
     r = res.rtt_ms
     print(f"{len(res.rows)} rows -> {a.out}  [{res.label}]")
     print(f"resends {res.resends}; round trip median {statistics.median(r):.2f} ms, "

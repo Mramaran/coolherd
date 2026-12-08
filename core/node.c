@@ -210,9 +210,15 @@ static void on_ack(struct node_impl *n, uint32_t seq)
     else if (seq < low) seq = low;
     else if (seq > n->ring.hi) seq = n->ring.hi;
     if (seq < n->ring.hi) {
-        /* An unchanged acknowledgement during a pass does not restart it, so the repeat cap holds even when
-           the logger is stuck below hi. */
-        if (!n->sync_active || seq != n->ack) { n->ack = seq; sync_start(n); }
+        if (!n->sync_active || seq < n->ack) {
+            n->ack = seq;                              /* no pass, or the logger went back: send from ack + 1 */
+            sync_start(n);
+        } else if (seq > n->ack) {
+            n->ack = seq;                              /* progress inside a pass: carry on, nothing is resent */
+            n->sync_repeats = 0u;
+            if (n->sync_next < seq + 1u) n->sync_next = seq + 1u;
+        }
+        /* an unchanged acknowledgement changes nothing, so the repeat cap holds */
     } else {
         n->ack = seq;
         if (n->sync_active) sync_done(n);

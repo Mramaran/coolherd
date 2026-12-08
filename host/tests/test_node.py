@@ -107,3 +107,9 @@ def test_garbage_is_counted_and_otherwise_ignored(junk):                        
     n.line(junk, 5)
     assert len(n.pub) == before
     n.line("C;reset=1", 6); assert kv(last(n, "stat"))["rej"] == "1"
+
+def test_a_nul_byte_does_not_shorten_a_line_into_a_valid_one():   # final review, minor 9
+    n = Node(); n.connect(0); sim(n)
+    n.line(S(0) + "\x00junk", 1)
+    assert lines(n, "tel") == []
+    n.line("C;reset=1", 2); assert kv(last(n, "stat"))["rej"] == "1"

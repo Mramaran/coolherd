@@ -146,6 +146,7 @@ class Node:
         self.hung = False
         self.fail_publish = False
         self.on_publish = None
+        self.connected_flag = False             # kept by the emulator: whether node.connect() is in force
         self._fw = fw.encode("ascii")
         store, store_cbs = make_store(self.flash)
         self._cbs = (PUBLISH(self._publish), READ_REAL(self._read_real), SET_OUTPUTS(self._set_outputs),
@@ -186,7 +187,9 @@ class Node:
         lib.node_on_disconnect(self._mem)
 
     def line(self, text: str, now_ms):
-        lib.node_on_line(self._mem, text.encode("ascii", "replace"), now_ms & _M32)
+        # A NUL would end the C string early and could turn garbage into a valid prefix; DEL is never valid,
+        # so the parser rejects the whole line instead.
+        lib.node_on_line(self._mem, text.replace("\x00", "\x7f").encode("ascii", "replace"), now_ms & _M32)
 
     def tick(self, now_ms):
         lib.node_tick(self._mem, now_ms & _M32)

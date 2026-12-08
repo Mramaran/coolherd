@@ -63,3 +63,10 @@ def test_blank_cells_are_never_read():
     f = Flash(); r = Ring(f)
     r.append(100, rec(0), 1, 0); r.close(); r.read(1); Ring(f).read(1)
     assert f.blank_reads == 0
+
+def test_a_block_left_half_erased_is_erased_again_before_use():   # final review, minor 4 (Plan 3 risk)
+    f = Flash(); r = Ring(f)
+    r.append(100, rec(0), 1, 0); r.close()
+    f.prog(3, 5, 0x12345678)                                   # sequence 2's block: header blank, a stale record left
+    r.append(101, rec(1), 1, 0); r.close()
+    assert r.read(2)[1] == [rec(1)] + [BLANK] * 13 and f.errors == []

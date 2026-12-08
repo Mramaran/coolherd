@@ -87,8 +87,10 @@ static int start_block(ch_ring_t *r, uint32_t slot, uint8_t synced, uint8_t sim)
     if (seq == 0u) return -1;                          /* 2^32 blocks: not reachable in practice */
     b = block_of(seq);
     ring_close(r);
-    if (!(st->is_blank(st->ctx, b, 0u) == 1 && st->is_blank(st->ctx, b, 1u) == 1)) {
-        if (st->erase_block(st->ctx, b) != 0) { bounds(r); return -1; }
+    {
+        uint8_t w = 0u;                                /* any programmed word (an interrupted erase): erase again */
+        while (w < CH_BLOCK_WORDS && st->is_blank(st->ctx, b, w) == 1) w++;
+        if (w < CH_BLOCK_WORDS && st->erase_block(st->ctx, b) != 0) { bounds(r); return -1; }
     }
     ok = st->is_blank(st->ctx, b, 0u) == 1 &&
          st->prog_word(st->ctx, b, 0u, loghdr_pack(slot, synced, sim)) == 0 &&

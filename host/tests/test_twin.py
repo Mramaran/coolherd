@@ -69,3 +69,18 @@ def test_pacing(broker, emu):
     t0 = time.monotonic()
     twin.run(broker.settings, WX, DEMO_SHED, cfg_for(ch.CTL_TIMER), WX.start, 5 / 8640, 1, speed=100.0)   # 5 samples, 0.1 s apart
     assert 0.4 <= time.monotonic() - t0 < 3.0
+
+def test_a_run_that_never_starts_leaves_an_incomplete_trace_not_an_old_one(broker, tmp_path):   # final review, minor 7
+    p = tmp_path / "run.csv"; p.write_text("# SIL: same C source on PC, shed simulated\nold\n")
+    with pytest.raises(LinkError):
+        twin.run(broker.settings, WX, DEMO_SHED, cfg_for(ch.CTL_COOLHERD), WX.start, 1 / 24, 1, stat_timeout_s=0.5, out=str(p))
+    assert p.read_text().splitlines()[0].startswith("# INCOMPLETE after 0 of 360 samples")
+
+def test_the_command_line_reports_a_bad_run_without_a_traceback(broker, emu, monkeypatch, tmp_path, capsys):
+    s = broker.settings
+    for k, v in (("COOLHERD_MQTT_HOST", s.host), ("COOLHERD_MQTT_PORT", str(s.port)),
+                 ("COOLHERD_MQTT_USER", s.user), ("COOLHERD_MQTT_PASS", s.password)):
+        monkeypatch.setenv(k, v)
+    rc = twin.main(["--weather", "host/tests/fixtures/wx_small.csv", "--shed", "demo", "--ctl", "coolherd",
+                    "--days", "100", "--seed", "1", "--out", str(tmp_path / "x.csv")])
+    assert rc == 1 and "error:" in capsys.readouterr().err

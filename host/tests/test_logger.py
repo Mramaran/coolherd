@@ -101,3 +101,10 @@ def test_a_restarted_logger_keeps_its_earlier_blocks_and_writes_as_it_goes(tmp_p
     assert lg._link.sent == [("in", "A;3")]
     text = (tmp_path / "blocks.csv").read_text().splitlines()
     assert [l.split(",")[0] for l in text[2:]] == ["1", "2", "3"]
+
+def test_a_file_of_mixed_sources_names_both_labels(tmp_path):     # final review, minor 10
+    s = BlockStore(); s.add(*blk(1, 100)); s.add(*blk(2, 200, sim=0)); s.write(str(tmp_path), "emu-0.2")
+    first = (tmp_path / "blocks.csv").read_text().splitlines()[0]
+    assert "SIL: same C source on PC, shed simulated" in first and "EMULATOR: no sensor, value from the command line" in first
+    s2 = BlockStore(); s2.add(*blk(1, 100)); s2.write(str(tmp_path / "one"), "emu-0.2")
+    assert (tmp_path / "one" / "blocks.csv").read_text().splitlines()[0] == "# SIL: same C source on PC, shed simulated"

@@ -70,6 +70,8 @@ export function isStale(lastMs, nowMs) {
   return nowMs - lastMs > STALE_MS;
 }
 
+// Local day index -> 'YYYY-MM-DD'; '?' for anything that is not a day between 1970 and 9999.
 export function dayToDate(day) {
+  if (!Number.isInteger(day) || day < 0 || day > 2932896) return '?';
   return new Date(day * 86400000).toISOString().slice(0, 10);
 }

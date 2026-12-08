@@ -77,3 +77,29 @@ def test_stopping_and_starting_on_the_same_flash_file_is_a_power_cycle(broker, t
     st = parse_kv(wait(l, lambda m: parse_kv(m[1])["boot"] == "2")[1])
     assert (st["lo"], st["hi"], st["src"]) == ("1", "2", "R") and e2.node.flash.errors == []
     e2.stop(); l.stop()
+
+def test_a_hung_emulator_does_not_spin_the_cpu(broker):          # final review, minor 5
+    e = em.Emulator(broker.settings, wdt_s=3.0); e.start(); l = listen(broker, ("stat",)); drain(l)
+    l.publish("in", "C;hang=1"); wait(l, lambda m: True)
+    c0 = time.process_time(); time.sleep(1.0); used = time.process_time() - c0
+    e.stop(); l.stop()
+    assert used < 0.5
+
+def test_the_emulator_reconnects_after_the_broker_restarts(tmp_path):   # final review, minor 6
+    from host.link import broker as br
+    from host.tests.conftest import ROOT
+    import shutil, tempfile
+    from pathlib import Path
+    d = Path(tempfile.mkdtemp(prefix="b-", dir=ROOT / "build" / "test-broker"))
+    b = br.start(d)
+    e = em.Emulator(b.settings); e.start()
+    br.stop(b)
+    time.sleep(1.0)
+    b2 = br.start(d, port=b.settings.port, ws_port=b.settings.ws_port, user=b.settings.user, password=b.settings.password)
+    try:
+        l = Link(b2.settings, "after"); l.start(subscribe=("stat", "lwt"))
+        got = collect(l, lambda m: m[0] == "stat" and parse_kv(m[1])["boot"] == "1", timeout=10.0)
+        assert ("lwt", "online") in got
+        l.stop()
+    finally:
+        e.stop(); br.stop(b2); shutil.rmtree(d, ignore_errors=True)
