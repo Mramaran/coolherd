@@ -43,8 +43,12 @@ class JLink:
         self.p = subprocess.Popen(JLINK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT)
         self.buf = b""
-        if b"Cortex-M33 identified." not in self._until(lambda b: b"Cortex-M33 identified." in b, 20):
-            raise JLinkError("J-Link did not report the Cortex-M33 (board connected?)")
+        try:
+            self._until(lambda b: b"Cortex-M33 identified." in b, 20)
+        except BaseException:
+            self.p.kill()
+            self.p.wait()
+            raise
         self.buf = b""
 
     def _fill(self, timeout: float) -> bool:
@@ -122,9 +126,27 @@ class Redactor:
         out, self.buf = self.buf[:cut], self.buf[cut:]
         return out
 
+    def feed_exact(self, data: bytes) -> bytes:
+        """Like feed, but holds back only a suffix that is a proper prefix of a secret."""
+        buf = self.whole(self.buf + data)
+        keep = 0
+        for v in self.vals:
+            for k in range(min(len(v) - 1, len(buf)), keep, -1):
+                if buf.endswith(v[:k]):
+                    keep = k
+                    break
+        cut = len(buf) - keep
+        out, self.buf = buf[:cut], buf[cut:]
+        return out
+
     def flush(self) -> bytes:
         out, self.buf = self.whole(self.buf), b""
         return out
+
+
+def reply_done(r: bytes) -> bool:
+    """True once the reply holds a complete OK line or a complete ERROR line."""
+    return b"\r\nOK\r\n" in r or r.startswith(b"OK\r\n") or re.search(rb"(^|\n)ERROR[^\r\n]*\r\n", r) is not None
 
 
 def show(b: bytes) -> str:
@@ -186,6 +208,16 @@ class Console:
         self.jl.write32(BASE + OFF_FLAG, 1)
         return t0
 
+    def wipe_cmd(self, timeout: float = 3) -> bool:
+        """Zero the cmd field once the firmware has sent it (it held a secret). True when wiped."""
+        end = time.monotonic() + timeout
+        while self.flag(OFF_FLAG) != 0:
+            if time.monotonic() > end:
+                return False
+        for i in range(0, CMD_SIZE, 4):
+            self.jl.write32(BASE + OFF_CMD + i, 0)
+        return True
+
     def collect(self, t0: float, stop, limit: float, sink=None) -> tuple[bytes, float | None, float | None]:
         """Poll until stop(reply) or limit seconds after t0. Returns (reply, first_byte_s, stop_s)."""
         reply, first, stopped = b"", None, None
@@ -230,17 +262,24 @@ def main() -> int:
         secrets[name] = v
     red = Redactor(secrets)
 
+    dirty = False       # cmd field may still hold a secret
+
     def prepare(tmpl: str) -> tuple[bytes, str]:
+        nonlocal dirty
         real, shown = tmpl, tmpl
         for n, v in secrets.items():
+            if "{" + n + "}" in tmpl:
+                dirty = True
             real = real.replace("{" + n + "}", v)
             shown = shown.replace("{" + n + "}", "<redacted>")
         if not real.isascii():
             raise JLinkError("command is not ASCII")
         return real.encode("ascii") + b"\r", show(red.whole(shown.encode("ascii", "replace")))
 
-    jl = JLink()
+    jl = None
+    con = None
     try:
+        jl = JLink()
         hdr = jl.mem32(BASE, 2)
         if hdr[0] != 0xDA166001 or hdr[1] != 4:
             print("console not running (run ./run.sh first)")
@@ -250,19 +289,26 @@ def main() -> int:
         out = sys.stdout
 
         if a.script:
+
             lines = [l.rstrip("\r\n") for l in open(a.script, encoding="ascii")]
             lines = [l for l in lines if l.strip() and not l.lstrip().startswith("#")]
             for tmpl in lines:
                 cmd, shown = prepare(tmpl)
                 t0 = con.send(cmd)
                 reply, first, stopped = con.collect(
-                    t0, lambda r: b"OK" in r or b"ERROR" in r, a.script_timeout)
+                    t0, reply_done, a.script_timeout)
                 saved += reply
+                if dirty:
+                    con.wipe_cmd()
                 tt = f"{stopped * 1000:.0f} ms" if stopped is not None else f"no OK/ERROR in {a.script_timeout * 1000:.0f} ms"
                 ft = f"{first * 1000:.0f} ms" if first is not None else "none"
                 print(f"> {shown}\n  {len(reply)} bytes, to OK/ERROR: {tt}, first byte: {ft} ({GRAN}), "
                       f"uart errors so far {con.err - con.err0}")
-                print("  " + show(red.whole(reply)).replace("\r", "").replace("\n", "\n  "))
+                txt = show(red.feed_exact(reply))
+                print("  " + txt.replace("\r", "").replace("\n", "\n  "))
+            rest = show(red.flush())
+            if rest:
+                print("  " + rest.replace("\r", "").replace("\n", "\n  "))
             if con.lost:
                 print(f"bytes lost to ring overrun: {con.lost}")
 
@@ -270,14 +316,15 @@ def main() -> int:
             if a.command:
                 cmd, shown = prepare(a.command)
                 con.send(cmd)
+                if dirty:
+                    con.wipe_cmd()
                 print(f"> {shown}")
             if a.pulse:
                 jl.write32(BASE + OFF_PULSE_FLAG, 1)
             t0 = time.monotonic()
-            text = b""
 
             def sink(d: bytes) -> None:
-                out.write(show(red.feed(d)))
+                out.write(show(red.feed_exact(d)))
                 out.flush()
 
             reply, _, _ = con.collect(t0, None, a.follow, sink)
@@ -295,29 +342,35 @@ def main() -> int:
             if a.command:
                 cmd, shown = prepare(a.command)
                 t0 = con.send(cmd)
+                if dirty:
+                    con.wipe_cmd()
             else:
                 shown, t0 = "(no command)", time.monotonic()
             reply = b""
+            during_pulse = False
             if a.pulse:
                 tp = time.monotonic()
                 jl.write32(BASE + OFF_PULSE_FLAG, 1)
-                end = tp + 3
+                end = tp + 20
                 while True:
                     reply += con.poll()
                     if con.flag(OFF_PULSE_FLAG) == 0 or time.monotonic() > end:
                         break
                 t_pulse = time.monotonic() - tp
-                rx = jl.mem32(BASE + OFF_PULSE_RX, 1)[0]
-                still = con.flag(OFF_PULSE_FLAG)
-                print(f"pulse: flag {'still set after 3 s' if still else f'cleared after {t_pulse * 1000:.0f} ms ({GRAN})'}; "
-                      f"pulse_rx = {rx}" + (" (SysTick never counted)" if rx == 0xFFFFFFFF else ""))
+                during_pulse = bool(reply)
+                if con.flag(OFF_PULSE_FLAG) != 0:
+                    print("pulse: flag not cleared after 20 s, pulse still in progress or firmware stuck; "
+                          "pulse_rx not read")
+                else:
+                    rx = jl.mem32(BASE + OFF_PULSE_RX, 1)[0]
+                    rxs = "SysTick never counted (0xFFFFFFFF), 20 ms not timed" if rx == 0xFFFFFFFF else str(rx)
+                    print(f"pulse: flag cleared after {t_pulse * 1000:.0f} ms ({GRAN}); pulse_rx = {rxs}")
             more, first, _ = con.collect(t0, None, a.wait)
             reply += more
-            if first is None and reply:
-                first = 0.0
             saved = reply
             pending = con.flag(OFF_FLAG)
-            ft = f"{first * 1000:.0f} ms ({GRAN})" if first is not None else "no reply byte"
+            ft = (f"{first * 1000:.0f} ms ({GRAN})" if first is not None
+                  else "during pulse (not timed)" if during_pulse else "no reply byte")
             print(f"sent {shown}; {len(reply)} bytes, uart errors {con.err - con.err0}, first reply byte {ft}, "
                   f"command {'still pending' if pending else 'sent'}"
                   + (f", bytes lost to ring overrun {con.lost}" if con.lost else ""))
@@ -332,7 +385,13 @@ def main() -> int:
         print(f"error: {e}")
         return 1
     finally:
-        jl.close()
+        if con is not None and dirty:
+            try:
+                con.wipe_cmd()
+            except Exception:
+                pass
+        if jl is not None:
+            jl.close()
     return 0
 
 
