@@ -202,3 +202,7 @@ Not proven, so not usable: the reset pin (M1), any retain argument (M4), `AT+NWM
 - **Comparison: PASS** (limits 1 °C and 5 % RH, within about a minute).
 - Pmod unplug (person unplugged and re-plugged the HS4001 Pmod twice while a watcher read `g_sensor_ok` about twice a second): run 1 → 0 at 1796749437.37, → 1 at 1796749463.17 (zero for 25.8 s; hold "about 20 s"); run 2 → 0 at 1796749605.48, → 1 at 1796749645.27 (zero for 39.8 s; hold "about 15 s" asked). `g_pass_max_us` stayed **10 µs** throughout (no blocking); after re-plugging, readings resumed (32.21 °C, 57.18 %) without a reset; `g_sensor_err_stage` 4 recorded. The physical unplug and re-plug moments were not time-stamped, so the plan's "within 6 s" bounds are **not established**: the fault is set and cleared by itself, latency not timed. Evidence: `build/h1_unplug.log`, `build/h1_unplug2.log`.
 - Result: **H1 PASS for the comparison and for non-blocking (10 µs); unplug behaviour observed, 6 s latency not timed.**
+
+## Decision — no retain (design section 9 item 1)
+
+- 2026-12-08, the person chose **option B**: the firmware port keeps a copy of the last `stat` line the node hands to `publish` and re-publishes it every 10 s while the MQTT session is up, so a PC tool that connects after the board receives `stat` within 10 s. No `core/` change. Retain was not confirmed (M4) and the last-will is sent without retain.
