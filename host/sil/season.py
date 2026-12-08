@@ -134,7 +134,8 @@ def savings(result, city: str) -> dict[str, dict]:
         base = result[(city, b)]
         base_water = season_totals(base)["water_l"]
         litres = base_water - ch_water
-        per_day = [(x["water_sprayed_l"] - c["water_sprayed_l"]) * c["days"] for x, c in zip(base, ch)]
+        per_day = [(x["water_sprayed_l"] - c["water_sprayed_l"]) * c["days"]
+                   for x, c in zip(base, ch, strict=True)]
         out[b] = {"litres": litres,
                   "percent": None if base_water == 0 else litres / base_water * 100.0,
                   "daily_min": min(per_day), "daily_median": statistics.median(per_day),
@@ -172,6 +173,65 @@ def afternoon_rh(path: str, date: str, days: int) -> float:
     return sum(vals) / len(vals)
 
 
+def _ranks(vals: list[float]) -> list[float]:
+    order = sorted(range(len(vals)), key=lambda i: vals[i])
+    ranks = [0.0] * len(vals)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and vals[order[j + 1]] == vals[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return ranks
+
+
+def cooling_cost_sentence(result, cities: list[str]) -> str:
+    """Cities where CoolHerd's season heat_load_adj is above the best baseline, from the data."""
+    over = []
+    for c in cities:
+        bh, bhr = _best_baseline(result, c)
+        ch = season_totals(result[(c, "coolherd")])
+        if ch["heat_load_adj"] > bh:
+            over.append(((ch["heat_load_adj"] / bh - 1) * 100.0, ch["hours_above_78"] - bhr))
+    limit = f"The verdict rule accepts up to {HEAT_TOLERANCE * 100:.0f} %."
+    if not over:
+        return (f"In none of {len(cities)} cities is CoolHerd's season heat_load_adj above the best baseline. "
+                + limit)
+    pct = [p for p, _ in over]
+    hrs = [h for _, h in over]
+    return (f"CoolHerd cools slightly less than the best baseline: its season heat_load_adj is above the best "
+            f"baseline in {len(over)} of {len(cities)} cities ({min(pct):.1f} % to {max(pct):.1f} %), with "
+            f"{min(hrs):.0f} to {max(hrs):.0f} extra hours above THI 78 over the season in those cities. "
+            + limit)
+
+
+def timer_overspray_sentence(result, cities: list[str]) -> str:
+    worst = min(((savings(result, c)["timer"]["daily_min"], c) for c in cities))
+    if worst[0] < 0:
+        return (f"On some days CoolHerd sprays more than the timer: the most negative daily saving against the "
+                f"timer is {worst[0]:.1f} L ({worst[1]}).")
+    return ("There is no day in any city on which CoolHerd sprays more than the timer "
+            f"(smallest daily saving against the timer {worst[0]:.1f} L, {worst[1]}).")
+
+
+def rh_relation_sentence(result, rh: dict[str, float], cities: list[str]) -> str:
+    pts = [(rh[c], savings(result, c)["thi_only"]["percent"], c) for c in cities if c in rh]
+    pts = [p for p in pts if p[1] is not None]
+    if len(pts) < 3:
+        return "Too few cities with a defined saving against thi_only to compare with afternoon RH."
+    dry, wet = min(pts), max(pts)
+    rr, rp = _ranks([p[0] for p in pts]), _ranks([p[1] for p in pts])
+    mr, mp = statistics.fmean(rr), statistics.fmean(rp)
+    den = (sum((a - mr) ** 2 for a in rr) * sum((b - mp) ** 2 for b in rp)) ** 0.5
+    rho = sum((a - mr) * (b - mp) for a, b in zip(rr, rp)) / den if den else float("nan")
+    shape = "monotone" if abs(rho) == 1.0 else "not monotone"
+    return (f"Across {len(pts)} cities the saving against thi_only is {shape} in afternoon RH "
+            f"(Spearman rank correlation {rho:.2f}); the driest city ({dry[2]}, {dry[0]:.0f} % RH) saves "
+            f"{dry[1]:.0f} % and the most humid ({wet[2]}, {wet[0]:.0f} % RH) saves {wet[1]:.0f} %.")
+
+
 def _saved_cell(s: dict) -> str:
     pct = "n/a" if s["percent"] is None else f"{s['percent']:.0f} %"
     return f"{s['litres']:.0f} L ({pct})"
@@ -193,7 +253,11 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
          "weather is the 2022 Open-Meteo file of each city.",
          "- Cities: " + ", ".join(cities) + ".",
          "- Controllers: " + ", ".join(SEASON_CONTROLLERS) + " (the same C source as the firmware, "
-         "`config_default()`, Δ = 2 THI points); no ablation variants.",
+         "`config_default()` with the pre-registered gate pinned by `host/sil/compare.py` for the CoolHerd "
+         f"variant (`delta_d` = {compare.PREREG_DELTA_D}, `delta_max_d` = {compare.PREREG_DELTA_MAX_D}: "
+         f"Δ = {compare.PREREG_DELTA_D / 10:.1f} THI points in zone 2, {compare.PREREG_DELTA_MAX_D / 10:.1f} in zone 3); "
+         "the shipped firmware default moved to 1.0 / 1.0 post hoc on 2026-12-08 and this season study was "
+         "not run at that setting; no ablation variants.",
          "- Shed: `DEMO_SHED` with the calibrated `k_surf` and `k_mass` from `host/twin/calibration.json` "
          "(`with_fit`); same shed, same noise seed 1 and same initial state for every run.",
          "- Pulse metrics are summarised per simulated day, so a fog pulse spanning midnight counts in both "
@@ -226,6 +290,7 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
                  + f" | {tot['coolherd']['heat_load_adj']:.1f} / {bh:.1f}"
                  + f" | {tot['coolherd']['hours_above_78']:.0f} / {bhr:.0f}"
                  + f" | {'saves water' if ok else 'does not save'} |")
+    L += ["", cooling_cost_sentence(result, cities), "", timer_overspray_sentence(result, cities)]
     L += ["", "## Where the claim fails", ""]
     if fails:
         L += [f"- {c}: {why}." for c, why in fails]
@@ -234,6 +299,7 @@ def write_season_report(result, rh: dict[str, float], path: str) -> None:
     L += ["", "## Figures", "",
           "- `fig_season_savings.png`: mean daily litres saved against each baseline, whiskers at the daily minimum and maximum.",
           "- `fig_season_rh.png`: percent of water saved against `thi_only` versus afternoon RH.",
+          rh_relation_sentence(result, rh, cities),
           "", f"Design: [{os.path.basename(SPEC)}]({SPEC})", ""]
     d = os.path.dirname(path)
     if d:
@@ -250,6 +316,11 @@ def _cities_of(result) -> list[str]:
     return seen
 
 
+def _note(fig) -> None:
+    fig.text(0.01, 0.04, "twin not accepted; model result", ha="left", va="bottom",
+             fontsize=8, color="0.25")
+
+
 def fig_savings(result, path: str) -> None:
     cities = _cities_of(result)
     fig, axes = plots.labelled("Water saved by CoolHerd per day, season", nrows=1, ncols=len(BASELINES))
@@ -264,6 +335,7 @@ def fig_savings(result, path: str) -> None:
         ax.set_xticklabels(cities, rotation=60, ha="right", fontsize=7)
         ax.set_title(f"vs {b}")
         ax.set_ylabel("L per day (mean, min to max)")
+    _note(fig)
     plots.save(fig, path)
 
 
@@ -282,6 +354,7 @@ def fig_rh(result, rh: dict[str, float], path: str) -> None:
     ax.set_ylabel("water saved vs thi_only (%)")
     if skipped:
         fig.text(0.01, 0.07, "left out (thi_only sprayed no water): " + ", ".join(skipped), fontsize=8)
+    _note(fig)
     plots.save(fig, path)
 
 
