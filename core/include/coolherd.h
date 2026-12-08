@@ -74,4 +74,11 @@ void     ctl_abi_sizes(uint16_t out[3]);           /* sizeof sample, config, out
 void     ctl_init(ch_state_t *st, const ch_config_t *cfg);        /* full reset */
 void     ctl_set_config(ch_state_t *st, const ch_config_t *cfg);  /* keeps learned state */
 void     ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out);
+
+typedef struct { float thi_mean, thi_max, rh_mean; uint8_t fan_min, fog_pulses, fault, written; } ch_logrec_t;
+
+/* Spec 3.3 "Compact flash log": 4-byte record, header word 0. */
+uint32_t logrec_pack(float thi_mean, float thi_max, float rh_mean, uint8_t fan_min, uint8_t fog_pulses, uint8_t fault);
+void     logrec_unpack(uint32_t rec, ch_logrec_t *out);
+uint32_t loghdr_pack(uint32_t slot, uint8_t synced, uint8_t sim);
 #endif

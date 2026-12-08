@@ -86,6 +86,18 @@ void base_timer(uint32_t local_s, uint8_t *fan, uint8_t *fog);
 void base_thermo_step(ch_thermo_t *s, float t, uint8_t *fan, uint8_t *fog);
 void base_thermo_reset_cycle(ch_thermo_t *s);
 
+/* 15-minute slot accumulator for the flash log record. */
+typedef struct {
+    float    thi_sum, thi_max, rh_sum;
+    uint32_t slot;
+    uint16_t good_n, fan_n;
+    uint8_t  fog_n, fault, prev_fog, active;
+} ch_log_t;
+
+void log_init(ch_log_t *l);
+/* Account one sample with its final outputs; sets out->log_* when the previous slot closed. */
+void log_step(ch_log_t *l, const ch_sample_t *s, int bad, float thi, ch_out_t *out);
+
 /* Real controller state, overlaid on ch_state_t. Later tasks add fields. */
 struct ch_impl {
     ch_config_t cfg;
@@ -95,6 +107,7 @@ struct ch_impl {
     ch_fog_t    fog;
     ch_wel_t    wel;
     ch_thermo_t thermo;
+    ch_log_t    log;
     uint32_t    prev_t;                  /* t of the previous good sample */
     uint8_t     have_prev;
     uint8_t     disc;                    /* this good sample was a time discontinuity (shared with Task 5) */

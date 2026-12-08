@@ -41,6 +41,13 @@ class Pred(ctypes.Structure):
                 ("thi2", ctypes.c_float), ("gain", ctypes.c_float)]
 
 
+class LogRec(ctypes.Structure):
+    _fields_ = [("thi_mean", ctypes.c_float), ("thi_max", ctypes.c_float),
+                ("rh_mean", ctypes.c_float), ("fan_min", ctypes.c_uint8),
+                ("fog_pulses", ctypes.c_uint8), ("fault", ctypes.c_uint8),
+                ("written", ctypes.c_uint8)]
+
+
 CTL_COOLHERD, CTL_TIMER, CTL_THERMO, CTL_THI = range(4)
 WHY_NONE, WHY_FOGGING, WHY_BLOCKED, WHY_OFF_PHASE, WHY_PROBE, WHY_FAILSAFE, WHY_PRECOOL = range(7)
 EVT_ZONE = 1 << 0
@@ -74,6 +81,12 @@ def _load():
     for name in ("psy_thi", "psy_tw"):
         getattr(lib, name).argtypes = [F, F]
         getattr(lib, name).restype = F
+    lib.logrec_pack.argtypes = [F, F, F, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8]
+    lib.logrec_pack.restype = ctypes.c_uint32
+    lib.logrec_unpack.argtypes = [ctypes.c_uint32, P(LogRec)]
+    lib.logrec_unpack.restype = None
+    lib.loghdr_pack.argtypes = [ctypes.c_uint32, ctypes.c_uint8, ctypes.c_uint8]
+    lib.loghdr_pack.restype = ctypes.c_uint32
     lib.zone_next.argtypes = [ctypes.c_uint8, F, F, P(Config)]
     lib.zone_next.restype = ctypes.c_uint8
     lib.psy_predict.argtypes = [F, F, F, F, P(Pred)]

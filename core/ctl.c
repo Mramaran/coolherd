@@ -42,6 +42,7 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
     fog_init(&impl(st)->fog, cfg);
     fc_init(&impl(st)->fc);
     wel_init(&impl(st)->wel);
+    log_init(&impl(st)->log);
 }
 
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
@@ -56,9 +57,8 @@ static int sample_bad(const ch_sample_t *s)
     return s->valid == 0u || s->t_c < -1000 || s->t_c > 6000 || s->rh_c > 10000u;
 }
 
-void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
+static void step_core(struct ch_impl *c, const ch_sample_t *s, ch_out_t *out)
 {
-    struct ch_impl *c = impl(st);
     memset(out, 0, sizeof *out);
     c->last_n = s->n;
     out->n = s->n;
@@ -158,4 +158,15 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     out->gain_d = round_i16(fr.gain * 10.0f);
     out->eps_c = (uint16_t)lroundf(c->fog.eps * 100.0f);
     out->mu_c = (uint16_t)lroundf(c->fog.mu * 100.0f);
+}
+
+void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
+{
+    struct ch_impl *c = impl(st);
+    step_core(c, s, out);
+    int bad = sample_bad(s);
+    float thi = 0.0f;
+    if (!bad)
+        thi = psy_thi((float)s->t_c / 100.0f, (float)s->rh_c / 100.0f);
+    log_step(&c->log, s, bad, thi, out);
 }
