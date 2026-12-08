@@ -9,9 +9,9 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - **What was done:** `tools/fw/backup.sh` ran J-Link (`JLinkExe -NoGui 1 -device R7FA6E2BB -if SWD -speed 4000 -autoconnect 1`, V10.10a) twice with a command file containing only `connect`, `h`, `savebin` and `mem32` lines (the script greps its own command file for write-type commands and aborts if one is present). Each read saved code flash `0x00000000`, 0x40000 bytes, data flash `0x08000000`, 0x1000 bytes, and the five option words at the design's section 2 addresses. Nothing was written to the board.
 - **What was observed:**
   - `code.bin` is 262144 bytes in both reads and the two files are byte-identical.
-  - `data.bin` is 4096 bytes in both reads and the two reads differ (656 bytes differ). Erased data flash does not read as a fixed value, so this is noted and not treated as a failure.
+  - `data.bin` is 4096 bytes in both reads and the two reads differ (656 bytes differ). Cause not determined: erased data flash does not read as a fixed value (design section 2), and the factory firmware was running between the reads, so either may explain it. Noted, not treated as a failure, as the plan says.
   - The five option-word lines are identical in both reads.
-  - The CPU was halted at a different PC in each read (`0x000031F0`, then `0x000029A0`, IPSR 0), so the factory firmware was executing, not stuck at one address, when halted.
+  - The CPU was halted at a different PC in each read (`0x000031F0`, then `0x000029A0`, IPSR 0), so the factory firmware was executing, not stuck at one address, when halted (`a/jlink.log` and `b/jlink.log` L75: `IPSR = 000 (NoException)`). This contradicts the design's section 2 note "the factory firmware is in LOCKUP"; the observation here stands, and nothing in the plan depends on it.
 - **Result: PASS**
 - **Evidence:** `build/board_backup/2026-12-08/` (code.bin, data.bin, option_words.txt, SHA256SUMS, plus the `a/` and `b/` reads with their J-Link logs).
 
