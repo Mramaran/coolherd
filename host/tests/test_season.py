@@ -41,3 +41,50 @@ def test_simulate_city_returns_one_summary_per_day():
 def test_run_season_covers_every_controller():
     r = season.run_season(SMALL, season.SEASON_CONTROLLERS, DEMO_SHED, 2 / 24)
     assert set(r) == {("fixture", v) for v in season.SEASON_CONTROLLERS}
+
+
+def day(water, heat, h78=0.0, wasted=0.0):
+    return {"days": 1.0, "water_sprayed_l": water, "water_wasted_l": wasted,
+            "heat_load_adj": heat, "hours_above_78": h78}
+
+def fake(cw, tw, thw, qw, ch_heat=100.0, base_heat=100.0, n=3):
+    return {("x", "coolherd"): [day(cw, ch_heat)] * n, ("x", "timer"): [day(tw, base_heat)] * n,
+            ("x", "thermostat"): [day(thw, base_heat)] * n, ("x", "thi_only"): [day(qw, base_heat)] * n}
+
+def test_season_totals_sum_water_and_average_heat():
+    t = season.season_totals([day(10, 100), day(20, 200)])
+    assert t["water_l"] == 30 and t["heat_load_adj"] == 150 and t["days"] == 2
+
+def test_savings_percent_is_none_when_baseline_sprays_nothing():
+    s = season.savings(fake(5, 20, 0, 40), "x")
+    assert s["thermostat"]["percent"] is None and s["thermostat"]["litres"] == -15
+    assert s["thi_only"]["percent"] == pytest.approx(87.5) and s["thi_only"]["daily_median"] == 35
+
+def test_verdict_passes_within_tolerance_and_fails_beyond_it():
+    assert season.verdict(fake(5, 20, 30, 40, ch_heat=101.9), "x")[0] is True
+    ok, why = season.verdict(fake(5, 20, 30, 40, ch_heat=103.0), "x")
+    assert ok is False and "heat" in why
+
+def test_verdict_fails_when_a_baseline_uses_less_water():
+    ok, why = season.verdict(fake(25, 20, 30, 40), "x")
+    assert ok is False and "timer" in why
+
+def test_report_names_failing_cities_and_is_labelled(tmp_path):
+    p = tmp_path / "s.md"
+    season.write_season_report(fake(25, 20, 30, 40), {"x": 30.0}, str(p))
+    text = p.read_text()
+    assert text.splitlines()[0] == "SIL: same C source on PC, shed simulated"
+    assert "not accepted" in text and "measured" not in text.lower()
+    fails = text.split("## Where the claim fails")[1]
+    assert "x" in fails and "timer" in fails
+
+def test_report_states_all_cities_pass_when_none_fail(tmp_path):
+    p = tmp_path / "s.md"
+    season.write_season_report(fake(5, 20, 30, 40), {"x": 30.0}, str(p))
+    assert "CoolHerd saved water in all 1 cities under the rule above." in p.read_text()
+
+def test_figures_write_files(tmp_path):
+    r = fake(5, 20, 30, 40)
+    season.fig_savings(r, str(tmp_path / "a.png"))
+    season.fig_rh(r, {"x": 30.0}, str(tmp_path / "b.png"))
+    assert (tmp_path / "a.png").exists() and (tmp_path / "b.png").exists()
