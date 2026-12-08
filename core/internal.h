@@ -4,6 +4,8 @@
 
 #define CH_FC_MEANS     30u    /* one-minute means kept */
 #define CH_FC_MIN_HOUR  180u   /* samples an hour needs before it updates the profile */
+#define CH_WELFARE_THI_BASE    72.0f  /* spec 4: THI-hours count THI above 72, fixed, not the zone threshold */
+#define CH_WELFARE_THI_SEVERE  84.0f  /* spec 4: severe-day THI, fixed */
 #define PSY_GAMMA       0.06707715f   /* psychrometer constant, 0.000662 * 101.325 kPa/K */
 
 /* Forecast state: window of one-minute means plus the learned daily profile. */
@@ -64,14 +66,14 @@ typedef struct {
     float    dmean;                /* frozen preceding day mean, valid when dmean_ok */
     uint32_t day;                  /* local day of thih and sev_n */
     uint32_t hday;                 /* local day of the hour being accumulated */
-    uint16_t hn, dn, sev_n;        /* samples: this hour, day mean, thi >= thr_d[2] today */
+    uint16_t hn, dn, sev_n;        /* samples: this hour, day mean, thi >= CH_WELFARE_THI_SEVERE today */
     uint16_t nmask;                /* bit k: night hour k closed (20..23 -> 0..3, 0..5 -> 4..9) */
     int8_t   hour;                 /* hour being accumulated, -1 none */
     uint8_t  have_day, in_night, night_bad, dmean_ok;
 } ch_wel_t;
 
 void     wel_init(ch_wel_t *w);
-void     wel_disc(ch_wel_t *w);    /* time discontinuity: drop the partial hour, spoil the current night */
+void     wel_disc(ch_wel_t *w);    /* time discontinuity: drop the partial hour and day mean, spoil the current night */
 uint16_t wel_step(ch_wel_t *w, float thi, uint32_t local_s, uint32_t day,
                   const ch_config_t *cfg, uint32_t *advisory_day);
 

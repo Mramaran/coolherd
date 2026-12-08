@@ -4,7 +4,7 @@
 #include "internal.h"
 
 #define WEL_NIGHT_FULL   0x3FFu    /* all 10 night hours closed */
-#define WEL_SEVERE_N     720u      /* samples at or above thr_d[2] that make a severe day */
+#define WEL_SEVERE_N     720u      /* samples at or above CH_WELFARE_THI_SEVERE that make a severe day */
 #define WEL_RECOVERY_K   5.0f      /* THI points the night minimum must lie below the day mean */
 
 void wel_init(ch_wel_t *w)
@@ -19,6 +19,9 @@ void wel_disc(ch_wel_t *w)
     w->hn = 0u;
     w->hour = -1;
     w->night_bad = 1u;
+    w->dsum = 0.0f;        /* a day mean spanning the gap would judge the next night against stale air */
+    w->dn = 0u;
+    w->dmean_ok = 0u;
 }
 
 static int night_slot(int h)
@@ -98,10 +101,10 @@ uint16_t wel_step(ch_wel_t *w, float thi, uint32_t local_s, uint32_t day,
         if (w->dn < 65535u)
             w->dn++;
     }
-    float over = thi - (float)cfg->thr_d[0] / 10.0f;
+    float over = thi - CH_WELFARE_THI_BASE;
     if (over > 0.0f)
         w->thih += over * 10.0f / 3600.0f;
-    if (thi >= (float)cfg->thr_d[2] / 10.0f && w->sev_n < 65535u)
+    if (thi >= CH_WELFARE_THI_SEVERE && w->sev_n < 65535u)
         w->sev_n++;
     return ev;
 }
