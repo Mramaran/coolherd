@@ -39,8 +39,7 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
 {
     memset(st, 0, sizeof *st);
     impl(st)->cfg = *cfg;
-    impl(st)->eps = (float)cfg->eps0_c / 100.0f;
-    impl(st)->mu = (float)cfg->mu0_c / 100.0f;
+    fog_init(&impl(st)->fog, cfg);
     fc_init(&impl(st)->fc);
 }
 
@@ -62,10 +61,10 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     memset(out, 0, sizeof *out);
     c->last_n = s->n;
     out->n = s->n;
-    out->eps_c = (uint16_t)lroundf(c->eps * 100.0f);
-    out->mu_c = (uint16_t)lroundf(c->mu * 100.0f);
-
     if (sample_bad(s)) {
+        fog_cancel(&c->fog);
+        out->eps_c = (uint16_t)lroundf(c->fog.eps * 100.0f);
+        out->mu_c = (uint16_t)lroundf(c->fog.mu * 100.0f);
         out->fan = 1u;
         out->fog = 0u;
         out->why = CH_WHY_FAILSAFE;
@@ -83,19 +82,17 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
 
     float t = (float)s->t_c / 100.0f;
     float rh = (float)s->rh_c / 100.0f;
-    psy_pred_t p;
-    psy_predict(t, rh, c->eps, c->mu, &p);
     c->last_thi_d = out->thi_d = round_i16(psy_thi(t, rh) * 10.0f);
     c->last_tw_c = out->tw_c = round_i16(psy_tw(t, rh) * 100.0f);
-    c->last_thp_d = out->thp_d = round_i16(p.thi2 * 10.0f);
-    out->gain_d = round_i16(p.gain * 10.0f);
 
     /* Discontinuity rule, evaluated once per good sample; later modules read c->disc. */
     c->disc = (uint8_t)(c->have_prev && (s->t < c->prev_t || s->t - c->prev_t > CH_GAP_S));
     c->prev_t = s->t;
     c->have_prev = 1u;
-    if (c->disc)
+    if (c->disc) {
         fc_reset_window(&c->fc);
+        fog_disc(&c->fog);
+    }
 
     int64_t local = (int64_t)s->t + (int64_t)c->cfg.tz_offset_s;
     if (local < 0)
@@ -104,10 +101,12 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
     uint32_t day = (uint32_t)(local / 86400);
     float thi = psy_thi(t, rh);
     fc_push(&c->fc, thi, local_s, day);
-    c->last_fc_d = out->fc_d = round_i16(fc_forecast(&c->fc, thi, local_s) * 10.0f);
+    float fc = fc_forecast(&c->fc, thi, local_s);
+    c->last_fc_d = out->fc_d = round_i16(fc * 10.0f);
 
+    fog_res_t fr;
+    memset(&fr, 0, sizeof fr);
     if (c->cfg.ctl == CH_CTL_COOLHERD || c->cfg.ctl == CH_CTL_THI) {
-        float fc = fc_forecast(&c->fc, thi, local_s);
         float thi_up = thi;
         if (c->cfg.ctl == CH_CTL_COOLHERD && c->cfg.use_forecast && fc > thi_up)
             thi_up = fc;
@@ -125,9 +124,23 @@ void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
         out->zone = c->zone;
         out->fan = (uint8_t)(c->zone >= 1u);
         out->alert = (uint8_t)(c->zone == 3u);
-        uint8_t fog_why = CH_WHY_NONE;   /* Task 5 fills this from the fog decision */
+        fog_step(&c->fog, c->zone, t, rh, (uint8_t)(c->cfg.ctl == CH_CTL_COOLHERD), &c->cfg, &fr);
+        out->fog = fr.fog;
+        if (fr.blocked_event)
+            out->events |= CH_EVT_FOG_BLOCKED;
+        uint8_t fog_why = fr.why;
         if (fog_why == CH_WHY_NONE && c->precool)
             fog_why = CH_WHY_PRECOOL;
         out->why = fog_why;
+    } else {
+        psy_pred_t p;
+        psy_predict(t, rh, c->fog.eps, c->fog.mu, &p);
+        fr.thp = p.thi2;
+        fr.gain = p.gain;
     }
+    /* thp/gain use eps/mu as they were before this sample's update; eps_c/mu_c are after it. */
+    c->last_thp_d = out->thp_d = round_i16(fr.thp * 10.0f);
+    out->gain_d = round_i16(fr.gain * 10.0f);
+    out->eps_c = (uint16_t)lroundf(c->fog.eps * 100.0f);
+    out->mu_c = (uint16_t)lroundf(c->fog.mu * 100.0f);
 }

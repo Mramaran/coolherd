@@ -41,6 +41,7 @@ class Pred(ctypes.Structure):
                 ("thi2", ctypes.c_float), ("gain", ctypes.c_float)]
 
 
+CTL_COOLHERD, CTL_TIMER, CTL_THERMO, CTL_THI = range(4)
 WHY_NONE, WHY_FOGGING, WHY_BLOCKED, WHY_OFF_PHASE, WHY_PROBE, WHY_FAILSAFE, WHY_PRECOOL = range(7)
 EVT_ZONE = 1 << 0
 EVT_FOG_BLOCKED = 1 << 1

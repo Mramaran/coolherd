@@ -1,7 +1,6 @@
 #include <math.h>
 #include "coolherd.h"
-
-#define PSY_GAMMA 0.06707715f   /* 0.000662 * 101.325 kPa/K */
+#include "internal.h"
 
 float psy_es(float t)
 {
