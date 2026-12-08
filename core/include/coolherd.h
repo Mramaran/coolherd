@@ -150,6 +150,8 @@ enum { CH_RESET_POWER = 0, CH_RESET_WDT = 1 };
 enum { CH_PAT_FOG_REFUSED = 1 << 0, CH_PAT_ALERT = 1 << 1, CH_PAT_FAILSAFE = 1 << 2 };
 #define CH_REAL_PERIOD_MS  10000u
 #define CH_SIM_TIMEOUT_MS  30000u
+#define CH_SYNC_WAIT_MS    5000u
+#define CH_SYNC_REPEATS    3u
 typedef struct { uint32_t boot_count, wdt_count; uint8_t reset_cause; } ch_boot_t;
 typedef struct {
     void *ctx;

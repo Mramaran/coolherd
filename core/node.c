@@ -29,6 +29,13 @@ struct node_impl {
     uint8_t             real_have;      /* REAL: a sample has been taken since REAL was entered */
     uint8_t             have_last;      /* last_s and last_o are valid */
     uint8_t             fault_left;     /* samples still to be treated as invalid (C;fault=sensor) */
+    /* log sync (design 4.5); the acknowledged sequence lives in RAM only */
+    uint32_t            ack;
+    uint32_t            sync_next;      /* next sequence to send */
+    uint32_t            sync_wait_ms;   /* now_ms when the last block of the pass was sent */
+    uint8_t             sync_active;
+    uint8_t             sync_waiting;
+    uint8_t             sync_repeats;
 };
 
 _Static_assert(sizeof(struct node_impl) <= sizeof(ch_node_t), "node state too big");
@@ -94,7 +101,7 @@ static void publish_stat(struct node_impl *n)
     s.rej = n->rej;
     s.lo = n->ring.lo;
     s.hi = n->ring.hi;
-    s.ack = 0u;
+    s.ack = n->ack;
     s.thr_d[0] = n->cfg.thr_d[0];
     s.thr_d[1] = n->cfg.thr_d[1];
     s.thr_d[2] = n->cfg.thr_d[2];
@@ -131,9 +138,85 @@ static void publish_tel(struct node_impl *n)
         (void)publish(n, CH_TOPIC_TEL, buf, 0u);
 }
 
+/* ---------------------------------------------------------------- log sync */
+
+static void sync_start(struct node_impl *n)
+{
+    n->sync_active = 1u;
+    n->sync_next = n->ack + 1u;
+    n->sync_repeats = 0u;
+    n->sync_waiting = 0u;
+}
+
+/* A block closed (hi moved) while connected starts a pass. */
+static void after_ring_change(struct node_impl *n, uint32_t old_hi)
+{
+    if (n->ring.hi != old_hi && n->connected) sync_start(n);
+}
+
+static void ring_close_and_note(struct node_impl *n)
+{
+    uint32_t old_hi = n->ring.hi;
+    ring_close(&n->ring);
+    after_ring_change(n, old_hi);
+}
+
+static void sync_done(struct node_impl *n)
+{
+    n->sync_active = 0u;
+    publish_node_event(n, "SYNC_DONE", src_char(n->src));
+}
+
+/* 0 sent, 1 nothing to send at this sequence (skipped), -1 publish failed */
+static int sync_send(struct node_impl *n, uint32_t seq)
+{
+    char buf[CH_OUT_MAX];
+    uint32_t hdr, rec[CH_BLOCK_RECS];
+    if (ring_read(&n->ring, seq, &hdr, rec) != 0) return 1;
+    if (proto_format_log(buf, (uint16_t)sizeof buf, seq, hdr, rec, (uint8_t)CH_BLOCK_RECS) <= 0) return 1;
+    return publish(n, CH_TOPIC_LOG, buf, 0u) == 0 ? 0 : -1;
+}
+
+static void sync_tick(struct node_impl *n, uint32_t now_ms)
+{
+    if (!n->connected || !n->sync_active) return;
+    if (n->sync_waiting) {
+        if (now_ms - n->sync_wait_ms < CH_SYNC_WAIT_MS) return;
+        if (n->ack >= n->ring.hi) { sync_done(n); return; }
+        if (n->sync_repeats >= CH_SYNC_REPEATS) { n->sync_active = 0u; return; }   /* end silently */
+        n->sync_repeats++;
+        n->sync_waiting = 0u;
+        n->sync_next = n->ack + 1u;
+    }
+    if (n->sync_next < n->ring.lo) n->sync_next = n->ring.lo;
+    if (n->sync_next <= n->ring.hi) {
+        int r = sync_send(n, n->sync_next);
+        if (r >= 0) n->sync_next++;                   /* a failed publish is tried again next tick */
+        if (n->sync_next > n->ring.hi) {
+            n->sync_waiting = 1u;
+            n->sync_wait_ms = now_ms;
+        }
+        return;
+    }
+    if (n->ack >= n->ring.hi) { sync_done(n); return; }
+    n->sync_waiting = 1u;
+    n->sync_wait_ms = now_ms;
+}
+
+static void on_ack(struct node_impl *n, uint32_t seq)
+{
+    uint32_t low = (n->ring.lo > 1u ? n->ring.lo : 1u) - 1u;
+    if (n->ring.hi == 0u) seq = 0u;
+    else if (seq < low) seq = low;
+    else if (seq > n->ring.hi) seq = n->ring.hi;
+    n->ack = seq;
+    if (n->ack < n->ring.hi) sync_start(n);
+    else if (n->sync_active) sync_done(n);
+}
+
 static void enter_source(struct node_impl *n, uint8_t src, uint32_t now_ms)
 {
-    ring_close(&n->ring);
+    ring_close_and_note(n);
     n->src = src;
     ctl_reset(n);
     n->real_have = 0u;
@@ -161,6 +244,13 @@ static void process(struct node_impl *n, const ch_sample_t *s)
     n->have_last = 1u;
     n->eps_c = o.eps_c;
     n->mu_c = o.mu_c;
+
+    if (o.log_ready && (n->src == CH_SRC_REAL || (n->src == CH_SRC_SIM && n->persist))) {
+        uint8_t sim = (uint8_t)(n->src == CH_SRC_SIM);
+        uint32_t old_hi = n->ring.hi;
+        (void)ring_append(&n->ring, o.log_slot, o.log_record, sim ? 1u : n->ts, sim);
+        after_ring_change(n, old_hi);
+    }
 
     for (unsigned i = 0; i < 7u; i++) {
         int len;
@@ -273,6 +363,10 @@ static void command(struct node_impl *n, const ch_cmd_t *c, uint32_t now_ms)
         ctl_reset(n);
         n->fault_left = 0u;
     }
+    if (c->present & CH_CMD_SYNC) {
+        ring_close_and_note(n);
+        sync_start(n);
+    }
     if (c->present & CH_CMD_FAULT) n->fault_left = FAULT_SAMPLES;
     publish_stat(n);
     if (c->present & CH_CMD_HANG) n->io->hang(n->io->ctx);
@@ -301,6 +395,7 @@ void node_on_connect(ch_node_t *nd, uint32_t now_ms)
     struct node_impl *n = impl(nd);
     clock_advance(n, now_ms);
     n->connected = 1u;
+    sync_start(n);
     (void)publish(n, CH_TOPIC_LWT, "online", 1u);
     publish_stat(n);
     if (n->boot_pending) {
@@ -326,7 +421,7 @@ void node_on_line(ch_node_t *nd, const char *line, uint32_t now_ms)
     switch (kind) {
     case CH_MSG_SAMPLE: sim_sample(n, &m.sample, now_ms); break;
     case CH_MSG_CMD:    command(n, &m.cmd, now_ms); break;
-    case CH_MSG_ACK:    break;
+    case CH_MSG_ACK:    on_ack(n, m.ack_seq); break;
     default:
         n->rej++;
         if (line != NULL && line[0] == 'C') publish_stat(n);
@@ -348,4 +443,5 @@ void node_tick(ch_node_t *nd, uint32_t now_ms)
         if (!n->real_have || now_ms - n->real_ms >= CH_REAL_PERIOD_MS)
             real_sample(n, now_ms);
     }
+    sync_tick(n, now_ms);
 }
