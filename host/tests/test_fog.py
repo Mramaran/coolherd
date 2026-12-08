@@ -68,3 +68,11 @@ def test_zone_drop_cancels_the_pulse():
 def test_saturated_air_never_divides_by_zero():                         # Review Focus 2
     outs = hold(ch.Controller(), at(13), 3300, 10000, 80)               # THI 91.4, zone 3
     assert all(o.fog == 0 and o.eps_c == 50 and o.mu_c == 100 for o in outs)
+
+
+def test_turning_learning_off_mid_pulse_freezes_eps_and_mu():
+    c = ch.Controller(cfg())
+    assert hold(c, at(13), 4000, 2000, 4)[0].fog == 1              # pulse starts with learn=1, k=0..3
+    c.set_config(cfg(learn=0))                                     # learning frozen from k=4 on
+    outs = hold(c, at(13, 0, 40), 4000, 2000, 12)                  # k=4..15, past CH_SETTLE
+    assert all(o.eps_c == 50 and o.mu_c == 100 for o in outs)

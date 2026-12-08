@@ -147,6 +147,8 @@ void fog_step(ch_fog_t *f, uint8_t zone, float t, float rh, uint8_t gate,
     f->blocked = 0u;
     f->blocked_n = 0u;
 
+    if (!cfg->learn)
+        f->learning = 0u;   /* learn switched off mid-pulse: this pulse teaches nothing */
     if (f->learning && f->k <= CH_SETTLE) {
         if (t < f->t_min) {
             f->t_min = t;
