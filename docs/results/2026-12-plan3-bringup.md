@@ -64,3 +64,22 @@ This file records the bring-up checks of the Plan 3 firmware port in the order t
 - Follow-up (diagnostic A, with the person's yes): the committed, unedited console (`main.c` at 8bfb4eb, built outside the repository) was loaded into SRAM once. Observed: the same result in both reads (no OK at any setting; 12 bytes at MDDR 232, 228, 224, 220; 0 errors; 0 boot bytes). The console edit is therefore not the cause; the board or module answers differently from earlier on 2026-12-08. Evidence: scratch `console_head/build/run.log` (SHA-256 f7a8311efd2282ee56efd4e80326ae0cf9bba5836037b17fa000d128ca94c2e0), not kept in the repository.
 - Follow-up (diagnostic B, with the person's yes): the console was changed only to keep the first 32 bytes of each ATZ try (`try_buf`, after every existing field) and loaded once. Observed: this time stage **"OK received"** at MDDR 232 (second try). Try 1 (MDDR 236) received `\r\nERROR:-1\r\n` (12 bytes); try 2 received `\r\nDisplay result on\nEcho off\r\nOK\r\n` (34 bytes). The 12 bytes of the failed runs were therefore most likely `ERROR:-1` replies (same length; not captured in those runs). Evidence: `tools/board_tests/da16600/build/run.log` (SHA-256 1977e9f4f3586e2ea4783934bcc4f629b9b94c2bb41460cbccb2f155e39daaa7), `build/trybuf.txt` (SHA-256 552b98e1e9501342f1a0d8b71d57f1b8f71e9cce77685002c26b3f5ef8709c8b).
 - Reading: the module sometimes answers `ATZ` with `ERROR:-1` and sometimes not at all, and on 3 of 4 loads it never answered `OK`. Why is not determined. The AT layer of Task 5 must treat `ERROR:-1` to `ATZ` as a retry case (Review Focus 1). Step 1 is recorded **PASS on the fourth load, flaky across loads**.
+
+## M2 — the module's state before any change (read-only)
+
+- Date: 2026-12-08. Gate: read-only, none needed. Tool: `at_console.py` over one JLinkExe stdin session (no command file on disk), console loaded by the fourth `run.sh` load above.
+- Done: sent `AT+SDKVER`, `AT+WFMODE=?`, `AT+NWIP=?`, `AT+NWMQCL=?`, `AT+NWMQBR=?`, `AT+NWMQTS=?`, nothing else.
+- Observed (every query answered, none rejected; 0 UART errors; no unsolicited lines; first reply byte 6–7 ms after the command, observed at host polling granularity):
+
+| Query | Reply | Fixture (SHA-256) |
+|---|---|---|
+| `AT+SDKVER` | `+SDKVER:3.2.8.1` | `m2_sdkver.txt` (fdf6211b…78e21) |
+| `AT+WFMODE=?` | `+WFMODE:0` | `m2_wfmode_q.txt` (34a0736f…3518) |
+| `AT+NWIP=?` | `+NWIP:0,0.0.0.0,0.0.0.0,0.0.0.0` | `m2_nwip_q.txt` (81188792…26e1a8) |
+| `AT+NWMQCL=?` | `+NWMQCL:0` | `m2_nwmqcl_q.txt` (268115c1…4211b) |
+| `AT+NWMQBR=?` | `+NWMQBR:broker.emqx.io,1883` | `m2_nwmqbr_q.txt` (84ad5a2f…89ac) |
+| `AT+NWMQTS=?` | `+NWMQTS:1,"Echo/Equipment1"` | `m2_nwmqts_q.txt` (cdd00f4e…73e0) |
+
+- Also kept: `m0_atz_error.txt` (`\r\nERROR:-1\r\n`, SHA-256 b90c44a2…3ad8) and `m0_atz_ok.txt` (`\r\nDisplay result on\nEcho off\r\nOK\r\n`, SHA-256 d372f5d7…4c77; the full 34 bytes are in the decoded `g_res.resp` of `run.log` above).
+- Reading: the module holds a factory or earlier MQTT configuration that is not ours (broker `broker.emqx.io:1883`, subscription `Echo/Equipment1`); it is not joined to any access point and not connected. These are the values to restore if ever needed. Full hashes in the fixture directory (`sha256sum host/tests/fixtures/da16600/*`).
+- Result: **PASS** (replies saved).
