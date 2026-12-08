@@ -58,6 +58,13 @@ typedef struct {
 
 typedef struct { uint32_t w[CH_STATE_BYTES / 4u]; } ch_state_t;   /* opaque storage */
 
+typedef struct { float t2, rh2, thi2, gain; } psy_pred_t;
+
+float psy_es(float t);                 /* kPa */
+float psy_thi(float t, float rh);
+float psy_tw(float t, float rh);       /* Stull 2011, rh clamped to 5..99 */
+void  psy_predict(float t, float rh, float eps, float mu, psy_pred_t *out);
+
 void     ctl_config_default(ch_config_t *cfg);
 uint32_t ctl_state_size(void);                     /* sizeof(ch_state_t) */
 void     ctl_abi_sizes(uint16_t out[3]);           /* sizeof sample, config, out */

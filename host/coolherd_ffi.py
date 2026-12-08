@@ -36,6 +36,21 @@ class Out(ctypes.Structure):
                 ("log_ready", ctypes.c_uint8), ("reserved", ctypes.c_uint8)]
 
 
+class Pred(ctypes.Structure):
+    _fields_ = [("t2", ctypes.c_float), ("rh2", ctypes.c_float),
+                ("thi2", ctypes.c_float), ("gain", ctypes.c_float)]
+
+
+WHY_NONE, WHY_FOGGING, WHY_BLOCKED, WHY_OFF_PHASE, WHY_PROBE, WHY_FAILSAFE, WHY_PRECOOL = range(7)
+EVT_ZONE = 1 << 0
+EVT_FOG_BLOCKED = 1 << 1
+EVT_HEAT_SEVERE = 1 << 2
+EVT_SENSOR_FAULT = 1 << 3
+EVT_FAILSAFE_ON = 1 << 4
+EVT_NIGHT_NO_RECOVERY = 1 << 5
+EVT_YIELD_ADVISORY = 1 << 6
+
+
 def _load():
     lib = ctypes.CDLL(str(LIB_PATH))
     P = ctypes.POINTER
@@ -51,6 +66,15 @@ def _load():
     lib.ctl_set_config.restype = None
     lib.ctl_step.argtypes = [ctypes.c_void_p, P(Sample), P(Out)]
     lib.ctl_step.restype = None
+    F = ctypes.c_float
+    for name in ("psy_es",):
+        getattr(lib, name).argtypes = [F]
+        getattr(lib, name).restype = F
+    for name in ("psy_thi", "psy_tw"):
+        getattr(lib, name).argtypes = [F, F]
+        getattr(lib, name).restype = F
+    lib.psy_predict.argtypes = [F, F, F, F, P(Pred)]
+    lib.psy_predict.restype = None
     return lib
 
 

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 #include "coolherd.h"
 #include "internal.h"
@@ -38,6 +39,8 @@ void ctl_init(ch_state_t *st, const ch_config_t *cfg)
 {
     memset(st, 0, sizeof *st);
     impl(st)->cfg = *cfg;
+    impl(st)->eps = (float)cfg->eps0_c / 100.0f;
+    impl(st)->mu = (float)cfg->mu0_c / 100.0f;
 }
 
 void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
@@ -45,9 +48,45 @@ void ctl_set_config(ch_state_t *st, const ch_config_t *cfg)
     impl(st)->cfg = *cfg;
 }
 
+static int16_t round_i16(float v) { return (int16_t)lroundf(v); }
+
+static int sample_bad(const ch_sample_t *s)
+{
+    return s->valid == 0u || s->t_c < -1000 || s->t_c > 6000 || s->rh_c > 10000u;
+}
+
 void ctl_step(ch_state_t *st, const ch_sample_t *s, ch_out_t *out)
 {
+    struct ch_impl *c = impl(st);
     memset(out, 0, sizeof *out);
-    impl(st)->last_n = s->n;
+    c->last_n = s->n;
     out->n = s->n;
+    out->eps_c = (uint16_t)lroundf(c->eps * 100.0f);
+    out->mu_c = (uint16_t)lroundf(c->mu * 100.0f);
+
+    if (sample_bad(s)) {
+        out->fan = 1u;
+        out->fog = 0u;
+        out->why = CH_WHY_FAILSAFE;
+        out->fault = 1u;
+        out->thi_d = c->last_thi_d;
+        out->tw_c = c->last_tw_c;
+        out->thp_d = c->last_thp_d;
+        out->fc_d = c->last_fc_d;
+        if (!c->in_fault)
+            out->events |= (uint16_t)(CH_EVT_SENSOR_FAULT | CH_EVT_FAILSAFE_ON);
+        c->in_fault = 1u;
+        return;
+    }
+    c->in_fault = 0u;
+
+    float t = (float)s->t_c / 100.0f;
+    float rh = (float)s->rh_c / 100.0f;
+    psy_pred_t p;
+    psy_predict(t, rh, c->eps, c->mu, &p);
+    c->last_thi_d = out->thi_d = round_i16(psy_thi(t, rh) * 10.0f);
+    c->last_tw_c = out->tw_c = round_i16(psy_tw(t, rh) * 100.0f);
+    c->last_thp_d = out->thp_d = round_i16(p.thi2 * 10.0f);
+    out->gain_d = round_i16(p.gain * 10.0f);
+    out->fc_d = c->last_fc_d;   /* Task 3 */
 }
