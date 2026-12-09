@@ -58,12 +58,21 @@ def symbols(elf):
     return found
 
 
-def jlink(lines, allowed, workdir):
+FAILED = re.compile(r"(?i:could not write)|\bERROR\b")
+
+
+def jlink(lines, allowed, workdir, what):
+    """Run one command file; stop when JLinkExe fails or reports a refused write or an error."""
     cmd = Path(workdir) / "probe.jlink"
     cmd.write_text("".join(l + "\n" for l in lines))
     if not all(any(a.fullmatch(l) for a in allowed) for l in cmd.read_text().splitlines()):
         raise SystemExit(f"unexpected line in {cmd}, aborting before JLinkExe")
     r = subprocess.run(JLINK + ["-CommandFile", str(cmd)], capture_output=True, text=True)
+    bad = [l.strip() for l in (r.stdout + "\n" + r.stderr).splitlines() if FAILED.search(l)]
+    if r.returncode != 0 or bad:
+        sys.stderr.write(r.stdout[-2000:] + r.stderr[-2000:])
+        raise SystemExit(f"{what}: JLinkExe exit code {r.returncode}"
+                         + (f", reported: {' | '.join(bad[:3])}" if bad else ""))
     words = {}
     for line in r.stdout.splitlines():
         m = re.match(r"\s*([0-9A-Fa-f]{8}) = ((?:[0-9A-Fa-f]{8}\s*)+)", line)
@@ -106,7 +115,8 @@ def main(argv=None):
 
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="probe_cmd.", dir=ROOT / "build") as d:
-        before = snapshot(addrs, *jlink(["connect"] + reads + ["exit"], read_ok, d))
+        before = snapshot(addrs, *jlink(["connect"] + reads + ["exit"], read_ok, d,
+                                        "read-only check before the write failed; nothing written"))
         if before["g_probe_magic"] != MAGIC:
             raise SystemExit(f"g_probe_magic at 0x{addrs['g_probe_magic']:08X} is 0x{before['g_probe_magic']:08X}, "
                              f"not 0x{MAGIC:08X}: the board does not run this ELF's p4 probe; nothing written")
@@ -119,12 +129,15 @@ def main(argv=None):
 
         t0 = time.monotonic()
         lines = ["connect", f"w4 0x{addrs['g_probe_cmd']:08X} 0x{a.cmd:08X}"] + reads + ["exit"]
-        after = snapshot(addrs, *jlink(lines, write_ok, d))
+        after = snapshot(addrs, *jlink(lines, write_ok, d,
+                                       f"the write of command {a.cmd} to g_probe_cmd was refused or failed; "
+                                       "the step may not have run, read g_probe_cmd and g_probe_seq before retrying"))
         while after["g_probe_seq"] == seq0:
             if time.monotonic() - t0 > a.timeout:
                 raise SystemExit(f"g_probe_seq stayed {seq0} for {a.timeout} s (g_probe_cmd {after['g_probe_cmd']}): "
                                  "the step did not complete")
-            after = snapshot(addrs, *jlink(["connect"] + reads + ["exit"], read_ok, d))
+            after = snapshot(addrs, *jlink(["connect"] + reads + ["exit"], read_ok, d,
+                                           "read-only poll after the write failed"))
 
     res = s32(after["g_probe_res"])
     print(f"cmd {a.cmd}: {WHAT[a.cmd]}")

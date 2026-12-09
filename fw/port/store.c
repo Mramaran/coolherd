@@ -23,7 +23,7 @@ _Static_assert(CH_BLOCK_WORDS * DF_WORD == DF_BLOCK, "16 words per block");
 /* Non-static so tools/fw/read_sym.py can read them on the board. */
 volatile uint32_t g_store_longest_us;  /* longest single driver call */
 volatile uint32_t g_store_last_us;     /* the most recent driver call */
-volatile uint32_t g_store_err;         /* fsp_err_t of the most recent failed driver call (Open included) */
+volatile uint32_t g_store_err;         /* the most recent failure: an fsp_err_t (Open included) or STORE_ERR_* */
 volatile uint32_t g_store_open;        /* 1 after R_FLASH_HP_Open succeeded */
 
 static uint32_t s_t0;
@@ -77,7 +77,12 @@ static int st_is_blank(void *ctx, uint8_t block, uint8_t word)
     {
         return 1;
     }
-    return FLASH_RESULT_NOT_BLANK == res ? 0 : -1;
+    if (FLASH_RESULT_NOT_BLANK == res)
+    {
+        return 0;
+    }
+    g_store_err = STORE_ERR_BC_RESULT;
+    return -1;
 }
 
 static int st_read_word(void *ctx, uint8_t block, uint8_t word, uint32_t *out)
@@ -108,7 +113,12 @@ static int st_prog_word(void *ctx, uint8_t block, uint8_t word, uint32_t v)
     {
         return -1;
     }
-    return *(volatile const uint32_t *) addr == v ? 0 : -1;
+    if (*(volatile const uint32_t *) addr != v)
+    {
+        g_store_err = STORE_ERR_READBACK;
+        return -1;
+    }
+    return 0;
 }
 
 static int st_erase_block(void *ctx, uint8_t block)

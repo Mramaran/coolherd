@@ -1,9 +1,10 @@
 /* hal_entry for make fw (fw/e2/src/hal_entry.c is only for the e2 studio build). Design 4.2, Task 11: the
  * core/ node on the board, with the DA16600 AT layer, the outbound queue, the LEDs and the sensor.
  *
- * Not yet: S1 (Task 13), the data-flash store and the state block (Tasks 12-13). Until then the node gets a
- * store that is all blank and refuses every write (the log ring stores nothing; lo and hi stay 0) and boot
- * counters (1, 0).
+ * Task 12: the log ring is on the data flash (fw/port/store.c; the ring uses blocks 2..63 only). If the flash
+ * driver does not open, g_store_ok stays 0 and the node gets the stub store instead: all blank, every write
+ * refused (the ring stores nothing; lo and hi stay 0).
+ * Not yet: S1 and the state block (Task 13); until then the boot counters are (1, 0).
  *
  * Decision B (no retain): the last stat line the node publishes is kept and sent again every 3 s while the
  * MQTT session is up, so a PC tool that subscribes later sees stat within 3 s (the twin waits 5 s for stat at connect). */
@@ -33,6 +34,7 @@ volatile uint32_t g_pass_max_us;       /* longest loop pass */
 volatile uint32_t g_out_refused;       /* lines refused before the queue for their content (never expected) */
 volatile uint32_t g_out_sent;          /* lines taken by at_publish */
 volatile uint32_t g_stat_repeats;      /* stat lines re-sent by the 3 s repeat */
+volatile uint32_t g_store_ok;          /* 1 when the node got the data-flash store, 0 = the stub store */
 
 static ch_node_t   s_node;
 static at_t        s_at;
@@ -108,6 +110,7 @@ static void node_hang(void *ctx)
     g_hung = 1U;
 }
 
+/* The stub store, used only when store_init fails. */
 static int store_is_blank(void *ctx, uint8_t block, uint8_t word)
 {
     (void) ctx;
@@ -141,7 +144,8 @@ static int store_erase_block(void *ctx, uint8_t block)
     return -1;
 }
 
-static const ch_node_io_t s_node_io = {
+/* Not const: hal_entry puts the data-flash store in .store before node_init. */
+static ch_node_io_t s_node_io = {
     .ctx         = NULL,
     .publish     = node_publish,
     .read_real   = node_read_real,
@@ -261,6 +265,14 @@ void hal_entry(void)
     tick_init();
     uart_init();
     sensor_init();
+    {
+        ch_store_t st;
+        if (0 == store_init(&st))      /* after tick_init: the store times its calls with tick_now_us */
+        {
+            s_node_io.store = st;
+            g_store_ok      = 1U;
+        }
+    }
 
     s_now = tick_now_ms();
     outq_init(&s_q);

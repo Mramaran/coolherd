@@ -50,6 +50,8 @@ uint32_t uart_errors(void);            /* parity, framing, overrun and break eve
 int      store_init(ch_store_t *out);
 uint32_t store_longest_us(void);       /* longest single flash call (blank check, program or erase) since boot */
 uint32_t store_last_us(void);          /* duration of the most recent flash call */
-uint32_t store_last_err(void);         /* fsp_err_t of the most recent failed driver call, 0 = none yet */
+uint32_t store_last_err(void);         /* most recent failure, 0 = none yet: an fsp_err_t or one of these two */
+#define STORE_ERR_READBACK  0x53540001UL  /* prog_word: the driver returned success but the word reads back different */
+#define STORE_ERR_BC_RESULT 0x53540002UL  /* is_blank: BlankCheck succeeded with a result other than BLANK/NOT_BLANK */
 
 #endif /* PORT_H */
