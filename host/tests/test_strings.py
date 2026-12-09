@@ -7,7 +7,10 @@ KEYS = [f"evt.{c}" for c in EVENT_BITS + NODE_EVENTS] + [f"why.{i}" for i in ran
        [f"city.{c}" for c in ("anand", "bhopal", "bikaner", "chennai", "guntur", "karnal", "ludhiana", "mathura", "nagpur", "raichur")] + \
        ["ui.heat_index", "ui.fog_decision", "ui.after_fog", "ui.drop", "ui.needs", "ui.below_fog_zone", "ui.no_gate",
         "ui.fog_on", "ui.fog_off", "ui.water", "ui.water_line", "ui.no_sim_water", "ui.accelerated", "ui.fastest",
-        "ui.alerts", "ui.controller", "ui.tag_sim", "ui.tag_real"]
+        "ui.alerts", "ui.controller", "ui.tag_sim", "ui.tag_real",
+        "ui.rh", "ui.wet_bulb", "ui.thresholds", "ui.chart_title", "ui.legend_thi", "ui.legend_after_fog",
+        "ui.legend_forecast", "ui.legend_fans", "ui.legend_fog", "ui.connected_to", "ui.disconnected_from", "ui.change",
+        "ui.realtime", "ui.ctx_real"]
 
 def test_every_code_has_all_three_languages():
     assert sorted(S["text"]) == sorted(KEYS)

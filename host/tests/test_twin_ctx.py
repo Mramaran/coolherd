@@ -34,3 +34,9 @@ def test_ctx_line_refuses_bad_values():
 
 def test_ctx_is_a_topic():
     assert topic("u1", "ctx") == "u1/ch/ctx"
+
+def test_measured_speed_from_step_completion_times():
+    assert twin.measured_speed([i * 0.1 for i in range(30)]) == 100
+    assert twin.measured_speed([i * 10.0 for i in range(30)]) == 1
+    assert twin.measured_speed([i * 0.1 for i in range(9)]) is None
+    assert twin.measured_speed([5.0] * 30) is None

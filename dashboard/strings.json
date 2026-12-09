@@ -273,6 +273,76 @@
       "en": "REAL SENSOR",
       "ta": "உண்மையான உணரி",
       "hi": "असली सेंसर"
+    },
+    "ui.rh": {
+      "en": "RH",
+      "ta": "ஈரப்பதம்",
+      "hi": "आर्द्रता"
+    },
+    "ui.wet_bulb": {
+      "en": "wet bulb",
+      "ta": "ஈரக் குமிழ்",
+      "hi": "वेट बल्ब"
+    },
+    "ui.thresholds": {
+      "en": "thresholds",
+      "ta": "வரம்புகள்",
+      "hi": "सीमाएँ"
+    },
+    "ui.chart_title": {
+      "en": "THI · after fog · 30-min forecast · fans · fog",
+      "ta": "THI · பனித்தெளிப்புக்குப் பிறகு · 30 நிமிட முன்னறிவிப்பு · மின்விசிறிகள் · பனித்தெளிப்பு",
+      "hi": "THI · फॉगिंग के बाद · 30 मिनट का पूर्वानुमान · पंखे · फॉगिंग"
+    },
+    "ui.legend_thi": {
+      "en": "THI now",
+      "ta": "THI இப்போது",
+      "hi": "THI अभी"
+    },
+    "ui.legend_after_fog": {
+      "en": "after fog",
+      "ta": "பனித்தெளிப்புக்குப் பிறகு",
+      "hi": "फॉगिंग के बाद"
+    },
+    "ui.legend_forecast": {
+      "en": "forecast",
+      "ta": "முன்னறிவிப்பு",
+      "hi": "पूर्वानुमान"
+    },
+    "ui.legend_fans": {
+      "en": "fans",
+      "ta": "மின்விசிறிகள்",
+      "hi": "पंखे"
+    },
+    "ui.legend_fog": {
+      "en": "fog",
+      "ta": "பனித்தெளிப்பு",
+      "hi": "फॉगिंग"
+    },
+    "ui.connected_to": {
+      "en": "connected to {where}",
+      "ta": "{where} உடன் இணைக்கப்பட்டது",
+      "hi": "{where} से जुड़ा"
+    },
+    "ui.disconnected_from": {
+      "en": "disconnected from {where}",
+      "ta": "{where} இலிருந்து துண்டிக்கப்பட்டது",
+      "hi": "{where} से कनेक्शन टूटा"
+    },
+    "ui.change": {
+      "en": "change",
+      "ta": "மாற்று",
+      "hi": "बदलें"
+    },
+    "ui.realtime": {
+      "en": "real time",
+      "ta": "நிகழ் நேரம்",
+      "hi": "वास्तविक समय"
+    },
+    "ui.ctx_real": {
+      "en": "Real sensor · no simulation running",
+      "ta": "உண்மையான உணரி · சிமுலேஷன் இயங்கவில்லை",
+      "hi": "असली सेंसर · कोई सिम्युलेशन नहीं चल रहा"
     }
   }
 }

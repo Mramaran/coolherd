@@ -10,7 +10,7 @@
 <header id="top">
   <div id="banner" class="banner">NOT CONNECTED</div>
   <div class="top-right">
-    <span id="mode-tag" class="mode-tag" hidden></span>
+    <span><span id="mode-tag" class="mode-tag" hidden></span><span id="mode-tag-draft" class="draft"></span></span>
     <span id="presence" class="presence offline"><span class="dot" aria-hidden="true"></span><span id="presence-t">offline</span></span>
     <span class="langs" role="group" aria-label="Language">
       <button type="button" data-lang="ta" lang="ta">த</button>
@@ -44,9 +44,10 @@
 </div>
 
 <main class="page">
-  <div id="ctx-line" class="ctx-line row" hidden>
-    <span><span id="ctx-city"></span><span class="sep">·</span><span id="ctx-date" class="num"></span><span class="sep">·</span><span id="ctx-time" class="num"></span><span class="sep">·</span><span id="ctx-speed"></span><span id="ctx-draft" class="draft"></span></span>
-    <span class="src twin">twin</span>
+  <div id="ctx-line" class="ctx-line row blank">
+    <span id="ctx-sim"><span id="ctx-city"></span><span class="sep">·</span><span id="ctx-date" class="num"></span><span class="sep">·</span><span id="ctx-time" class="num"></span><span class="sep">·</span><span id="ctx-speed"></span><span id="ctx-draft" class="draft"></span></span>
+    <span id="ctx-real-w" hidden><span id="ctx-real"></span><span id="ctx-real-draft" class="draft"></span></span>
+    <span id="ctx-twin" class="src twin">twin</span>
   </div>
 
   <div class="cols row">
@@ -65,7 +66,7 @@
           <span class="tick num end">100</span>
         </div>
       </div>
-      <div class="air num"><span id="air-t">–</span> °C<span class="sep">·</span><span id="air-rh">–</span> % RH<span class="sep">·</span>wet bulb <span id="air-tw">–</span> °C</div>
+      <div class="air num"><span id="air-t">–</span> °C<span class="sep">·</span><span id="air-rh">–</span> % <span id="air-rh-l">RH</span><span class="sep">·</span><span id="air-tw-l">wet bulb</span> <span id="air-tw">–</span> °C</div>
     </section>
 
     <section id="p-dec" class="col dec">
@@ -89,9 +90,9 @@
   </div>
 
   <section id="p-chart" class="chart row">
-    <h2><span>THI · after fog · 30-min forecast · fans · fog</span> <span class="src" data-src></span></h2>
+    <h2><span id="h-chart">THI · after fog · 30-min forecast · fans · fog</span> <span class="src" data-src></span></h2>
     <canvas id="chart"></canvas>
-    <div class="legend"><span class="k now">THI now</span><span class="k thp">after fog</span><span class="k fc">forecast</span><span class="k fan">fans</span><span class="k fog">fog</span></div>
+    <div class="legend"><span id="lg-now" class="k now">THI now</span><span id="lg-thp" class="k thp">after fog</span><span id="lg-fc" class="k fc">forecast</span><span id="lg-fan" class="k fan">fans</span><span id="lg-fog" class="k fog">fog</span></div>
   </section>
 
   <section id="p-alerts" class="alerts-sec row">
@@ -103,7 +104,7 @@
     <span><span id="f-ctl-l">Controller</span> <b id="f-ctl">–</b></span>
     <span>ε <b id="f-eps">–</b></span>
     <span>μ <b id="f-mu">–</b></span>
-    <span>thresholds <b id="f-thr">–</b></span>
+    <span><span id="f-thr-l">thresholds</span> <b id="f-thr">–</b></span>
     <span>Δ <b id="f-delta">–</b></span>
     <span class="src" data-src></span>
   </footer>

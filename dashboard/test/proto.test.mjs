@@ -77,3 +77,12 @@ test('cityName uses strings, falls back to the key', () => {
   assert.equal(p.cityName(strings, 'ta', 'chennai').draft, true);
   assert.deepEqual(p.cityName(strings, 'en', 'wx'), { text: 'Wx', draft: false });
 });
+test('modeTag agrees with the banner and hides when the banner has no mode', () => {
+  assert.equal(p.modeTag('ra6e2-1.0', 'S'), 'sim');
+  assert.equal(p.modeTag('ra6e2-1.0', 'R'), 'real');
+  assert.equal(p.modeTag('emu-0.2', 'S'), 'sim');
+  assert.equal(p.modeTag('emu-0.2', 'R'), null);
+  for (const [fw, src] of [['x-1', 'S'], ['x-1', 'R'], ['ra6e2-', 'S'], ['emu-0.2', 'D'], [null, 'S'], [undefined, 'R']]) {
+    assert.equal(p.modeTag(fw, src), null, String(fw) + '/' + src);
+  }
+});

@@ -2,7 +2,7 @@
 // Every received value reaches the page through textContent; the chart is drawn on a canvas.
 import {
   parseLine, telView, statView, banner, text, isStale, dayToDate,
-  ctxView, ctxVisible, fogLimit, cityName,
+  ctxView, ctxVisible, fogLimit, cityName, modeTag,
 } from './proto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +20,7 @@ const LOCALE = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN' };
 const FARM_TZ = 'Asia/Kolkata';
 
 const state = {
-  strings: null, lang: 'en', client: null, user: null, where: '',
+  strings: null, lang: 'en', client: null, user: null, where: '', conn: { raw: '' },
   fw: null, src: null, lwt: null,
   tel: [], last: null, stat: null, events: [],
   ctx: null, ctxSeen: 0,
@@ -89,8 +89,11 @@ function drawHeader() {
     b.className = 'banner' + (s.startsWith('UNKNOWN') ? ' unknown' : '');
   }
   const tag = $('mode-tag');
-  tag.hidden = !(state.client && (state.src === 'S' || state.src === 'R'));
-  if (!tag.hidden) tag.textContent = tr(state.src === 'S' ? 'ui.tag_sim' : 'ui.tag_real').text;
+  const mode = state.client ? modeTag(state.fw, state.src) : null;
+  tag.hidden = !mode;
+  const t = mode ? tr(mode === 'sim' ? 'ui.tag_sim' : 'ui.tag_real') : { text: '', draft: false };
+  tag.textContent = t.text;
+  draftMark('mode-tag-draft', t.draft);
 }
 
 function drawPresence() {
@@ -108,13 +111,41 @@ function drawLabels() {
   put('f-ctl-l', tr('ui.controller').text);
   put('dec-after', tr('ui.after_fog').text);
   put('dec-drop-l', tr('ui.drop').text);
+  put('air-rh-l', tr('ui.rh').text);
+  put('air-tw-l', tr('ui.wet_bulb').text);
+  put('h-chart', tr('ui.chart_title').text);
+  put('lg-now', tr('ui.legend_thi').text);
+  put('lg-thp', tr('ui.legend_after_fog').text);
+  put('lg-fc', tr('ui.legend_forecast').text);
+  put('lg-fan', tr('ui.legend_fans').text);
+  put('lg-fog', tr('ui.legend_fog').text);
+  put('f-thr-l', tr('ui.thresholds').text);
+  put('conn-change', tr('ui.change').text);
 }
 
+// The connection line keeps the event's key, so a language switch redraws it; raw texts stay as they are.
+function drawConn() {
+  const c = state.conn;
+  const msg = c.key ? tr(c.key, c.vars).text : c.raw;
+  $('c-status').textContent = msg;
+  $('conn-text').textContent = msg;
+}
+
+// The line always keeps its height: twin context in SIM, a plain note with the real sensor, otherwise blank.
 function drawCtx(fc) {
-  $('ctx-line').hidden = !fc;
+  const real = !fc && state.last !== null && state.last.src === 'R';
+  $('ctx-line').classList.toggle('blank', !fc && !real);
+  $('ctx-sim').hidden = real;
+  $('ctx-twin').hidden = real;
+  $('ctx-real-w').hidden = !real;
+  if (real) {
+    const note = tr('ui.ctx_real');
+    put('ctx-real', note.text);
+    draftMark('ctx-real-draft', note.draft);
+  }
   if (!fc) return;
   const city = cityName(state.strings, state.lang, fc.city);
-  const speed = fc.x === 0 ? tr('ui.fastest') : tr('ui.accelerated', { x: fc.x });
+  const speed = fc.x === 0 ? tr('ui.fastest') : (fc.x === 1 ? tr('ui.realtime') : tr('ui.accelerated', { x: fc.x }));
   put('ctx-city', city.text);
   put('ctx-date', fmtDate(fc.t));
   put('ctx-time', fmtTime(fc.t));
@@ -255,11 +286,14 @@ function drawChart() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   const col = state.colours || (state.colours = readColours());
-  const left = 30, top = 6, stripH = 10, plotBottom = H - 2 * stripH - 14;
+  g.font = '11px system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif';
+  g.textBaseline = 'middle';
+  const fanL = tr('ui.legend_fans').text, fogL = tr('ui.legend_fog').text;
+  // the strip labels sit left of the plot; translated labels are wider than 'fans', so the plot moves right for them
+  const left = Math.max(30, Math.ceil(Math.max(g.measureText(fanL).width, g.measureText(fogL).width)) + 8);
+  const top = 6, stripH = 10, plotBottom = H - 2 * stripH - 14;
   const plotH = plotBottom - top, plotW = W - left - 2;
   const y = (thi) => top + plotH * (1 - pct(thi) / 100);
-  g.font = '11px system-ui, sans-serif';
-  g.textBaseline = 'middle';
 
   const s = state.stat;
   if (s) {
@@ -280,7 +314,7 @@ function drawChart() {
   }
   g.beginPath(); g.moveTo(left, plotBottom + 0.5); g.lineTo(left + plotW, plotBottom + 0.5); g.stroke();
   const sy1 = plotBottom + 6, sy2 = sy1 + stripH + 4;
-  g.fillText('fan', 2, sy1 + stripH / 2); g.fillText('fog', 2, sy2 + stripH / 2);
+  g.fillText(fanL, 2, sy1 + stripH / 2); g.fillText(fogL, 2, sy2 + stripH / 2);
 
   const pts = state.tel;
   if (pts.length < 1) return;
@@ -316,7 +350,7 @@ function drawAll() {
   const v = state.last;
   const fc = freshCtx();
   const numFlash = !fc || fc.x === 1;        // accelerated runs change every number every frame
-  drawHeader(); drawPresence(); drawLabels();
+  drawHeader(); drawPresence(); drawLabels(); drawConn();
   drawCtx(fc); drawHeat(v, numFlash); drawDecision(v, fc, numFlash); drawWater(fc);
   drawFoot(v); drawAlerts(); drawChart(); drawStale();
 }
@@ -348,6 +382,7 @@ function onMessage(topic, payload) {
     state.tel.push(v);
     if (state.tel.length > KEEP_TEL) state.tel.shift();
     mark('p-heat', v.src); mark('p-dec', v.src); mark('p-chart', v.src);
+    mark('p-foot', v.src);          // ε and μ in the footer come from every tel, not only from stat
   } else if (name === 'stat') {
     const s = statView(kv);
     if (!s) return;
@@ -377,9 +412,10 @@ function onMessage(topic, payload) {
 
 function saved(key, fallback) { return sessionStorage.getItem('coolherd.' + key) || fallback; }
 
+// msg is a plain text, or { key, vars } for a translated one.
 function connStatus(msg) {
-  $('c-status').textContent = msg;
-  $('conn-text').textContent = msg;
+  state.conn = typeof msg === 'string' ? { raw: msg } : msg;
+  drawConn();
 }
 
 function showForm(show) {
@@ -402,13 +438,13 @@ function connect(host, port, user, pass) {
   });
   state.client = client;
   client.on('connect', () => {
-    connStatus('connected to ' + state.where);
+    connStatus({ key: 'ui.connected_to', vars: { where: state.where } });
     showForm(false);
     client.subscribe(TOPICS.map((n) => user + '/ch/' + n));
     requestDraw();
   });
   client.on('reconnect', () => connStatus('reconnecting to ' + state.where + '…'));
-  client.on('close', () => { connStatus('disconnected from ' + state.where); requestDraw(); });
+  client.on('close', () => { connStatus({ key: 'ui.disconnected_from', vars: { where: state.where } }); requestDraw(); });
   client.on('error', (err) => connStatus('error: ' + (err && err.message ? err.message : 'connection failed')));
   client.on('message', onMessage);
   requestDraw();

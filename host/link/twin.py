@@ -8,6 +8,7 @@ import secrets
 import statistics
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 
 from host import coolherd_ffi as ch
@@ -65,6 +66,16 @@ def ctx_line(city: str, row: Row, speed: float, dm_d: int, sprayed_l: float, was
             raise ValueError(f"{name}={v} must be finite and non-negative")
     return (f"city={city};t={row.t};n={row.n};x={max(0, round(speed))};dm={dm_d};"
             f"wl={round(sprayed_l * 10)};ww={round(wasted_l * 10)}")
+
+
+def measured_speed(stamps: list[float]) -> int | None:
+    """Real speed-up over the last steps, from the monotonic times they completed at (oldest first); None until known."""
+    if len(stamps) < 10:
+        return None
+    span = stamps[-1] - stamps[0]
+    if span <= 0:
+        return None
+    return math.floor(10.0 * (len(stamps) - 1) / span + 1e-9)   # 1e-9: 0.1 s steps must give 100, not 99.999…
 
 
 def _expected_stat(cfg, persist: bool) -> dict[str, str]:
@@ -177,6 +188,7 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
     rows: list[Row] = []
     sprayed = wasted = 0.0
     ctx_failures = 0
+    done_at: deque[float] = deque(maxlen=30)
     try:
         board = _Board(link, speed, resend_s, max_resend)
         fw = board.setup(line, _expected_stat(cfg, persist), stat_timeout_s)
@@ -184,11 +196,15 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
         try:
             for r in sil.iter_run(weather, shed, cfg, start, days, seed, stepper=board.step):
                 rows.append(r)
+                done_at.append(time.monotonic())
                 if city is not None:
                     sprayed += r.fog * metrics._SAMPLE_H * metrics.RATINGS["fog_l_per_h"]
                     wasted += r.waste_kg
+                    x = measured_speed(list(done_at))     # the board's round trip caps the speed actually reached
+                    if x is None:
+                        x = max(0, round(speed))
                     try:                      # a bad value or a publish error must never stop the run
-                        link.publish("ctx", ctx_line(city, r, speed, cfg.delta_max_d, sprayed, wasted))
+                        link.publish("ctx", ctx_line(city, r, x, cfg.delta_max_d, sprayed, wasted))
                     except Exception:
                         ctx_failures += 1
         except BaseException:                 # LinkError, ValueError, Ctrl-C: the trace says it is incomplete

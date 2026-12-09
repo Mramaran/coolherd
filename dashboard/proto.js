@@ -47,14 +47,28 @@ export function statView(kv) {
   return { fw: kv.fw, src: kv.src, ctl: kv.ctl, thr: thr.map(Number), delta: Number(kv.delta) / 10, ts: kv.ts === '1' };
 }
 
+function device(fw) {
+  if (typeof fw === 'string' && fw.length > 4 && fw.startsWith('emu-')) return 'emu';
+  if (typeof fw === 'string' && fw.length > 6 && fw.startsWith('ra6e2-')) return 'board';
+  return null;
+}
+
 export function banner(fw, src) {
-  const emu = typeof fw === 'string' && fw.length > 4 && fw.startsWith('emu-');
-  const board = typeof fw === 'string' && fw.length > 6 && fw.startsWith('ra6e2-');
+  const emu = device(fw) === 'emu';
+  const board = device(fw) === 'board';
   if (emu && src === 'S') return 'SIMULATED SHED · CONTROLLER EMULATED ON PC';
   if (board && src === 'S') return 'SIMULATED SHED · REAL CONTROLLER';
   if (board && src === 'R') return 'REAL SENSOR · REAL CONTROLLER';
   if (emu && src === 'R') return 'EMULATOR · NO SENSOR';
   return 'UNKNOWN DEVICE · DO NOT USE THESE VALUES';
+}
+
+// The header tag says only what the banner says: 'sim', 'real', or null (no tag) for an emulator without a sensor or an unknown device.
+export function modeTag(fw, src) {
+  const d = device(fw);
+  if (d && src === 'S') return 'sim';
+  if (d === 'board' && src === 'R') return 'real';
+  return null;
 }
 
 export function text(strings, lang, key, vars) {
