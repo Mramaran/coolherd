@@ -5,6 +5,8 @@ export const STALE_MS = 30000;
 
 const LINE_RE = /^[A-Za-z0-9=;:._-]+$/;
 const INT_RE = /^-?[0-9]+$/;
+const UINT_RE = /^[0-9]+$/;
+const CITY_RE = /^[a-z]+$/;
 
 // {key: value}, or null for an empty line, a bad character, an empty field, a field without '=' or a repeated key.
 export function parseLine(line) {
@@ -74,4 +76,38 @@ export function isStale(lastMs, nowMs) {
 export function dayToDate(day) {
   if (!Number.isInteger(day) || day < 0 || day > 2932896) return '?';
   return new Date(day * 86400000).toISOString().slice(0, 10);
+}
+
+const CTX_INTS = ['t', 'n', 'x', 'dm', 'wl', 'ww'];
+
+// The twin's ctx line; dm, wl and ww arrive in tenths. null unless every field is present and well formed.
+export function ctxView(kv) {
+  if (!kv || typeof kv.city !== 'string' || !CITY_RE.test(kv.city)) return null;
+  const v = {};
+  for (const k of CTX_INTS) {
+    if (typeof kv[k] !== 'string' || !UINT_RE.test(kv[k])) return null;
+    v[k] = Number(kv[k]);
+  }
+  return { city: kv.city, t: v.t, n: v.n, x: v.x, dm: v.dm / 10, wl: v.wl / 10, ww: v.ww / 10 };
+}
+
+// ctx only means something while the shed is simulated and the twin keeps publishing it.
+export function ctxVisible(ctxSeenMs, nowMs, telSrc) {
+  return telSrc === 'S' && ctxSeenMs > 0 && !isStale(ctxSeenMs, nowMs);
+}
+
+// Which limit gates the fog at this zone: zone 2 uses delta, zone 3 the maximum (dm). Only the CoolHerd controller ('C') is gated.
+export function fogLimit(zone, ctl, delta, dm) {
+  if (ctl !== 'C') return { kind: 'nogate' };
+  if (zone !== 2 && zone !== 3) return { kind: 'below' };
+  const which = zone === 2 ? 'delta' : 'max';
+  const need = zone === 2 ? delta : dm;
+  if (typeof need !== 'number' || !Number.isFinite(need)) return { kind: 'unknown' };
+  return { kind: 'need', need, which };
+}
+
+export function cityName(strings, lang, key) {
+  const k = 'city.' + key;
+  if (strings && strings.text && Object.prototype.hasOwnProperty.call(strings.text, k)) return text(strings, lang, k);
+  return { text: String(key).charAt(0).toUpperCase() + String(key).slice(1), draft: false };
 }

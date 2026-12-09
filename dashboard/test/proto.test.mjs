@@ -48,3 +48,32 @@ test('staleness and dates', () => {
 test('a day index out of range gives a placeholder, not an exception', () => {
   assert.equal(p.dayToDate(1e12), '?'); assert.equal(p.dayToDate(-1), '?'); assert.equal(p.dayToDate(NaN), '?');
 });
+
+const CTX = 'city=chennai;t=1652537400;n=4321;x=360;dm=10;wl=1234;ww=57';
+test('ctxView scales and validates', () => {
+  assert.deepEqual(p.ctxView(p.parseLine(CTX)), { city: 'chennai', t: 1652537400, n: 4321, x: 360, dm: 1, wl: 123.4, ww: 5.7 });
+  for (const bad of [CTX.replace('chennai', 'Chennai'), CTX.replace('wl=1234', 'wl=-1'), CTX.replace(';ww=57', ''),
+                     CTX.replace('x=360', 'x=1.5'), CTX.replace('dm=10', 'dm=-10')])
+    assert.equal(p.ctxView(p.parseLine(bad)), null, bad);
+  assert.equal(p.ctxView(null), null);
+});
+test('ctxVisible only in SIM with a fresh ctx', () => {
+  assert.equal(p.ctxVisible(1000, 1000 + p.STALE_MS - 1, 'S'), true);
+  assert.equal(p.ctxVisible(1000, 1000 + p.STALE_MS + 1, 'S'), false);
+  assert.equal(p.ctxVisible(1000, 1001, 'R'), false);
+  assert.equal(p.ctxVisible(0, 1001, 'S'), false);
+});
+test('fogLimit shows the limit that applies, or none', () => {
+  assert.deepEqual(p.fogLimit(2, 'C', 2, 1), { kind: 'need', need: 2, which: 'delta' });
+  assert.deepEqual(p.fogLimit(3, 'C', 2, 1), { kind: 'need', need: 1, which: 'max' });
+  assert.deepEqual(p.fogLimit(3, 'C', 2, null), { kind: 'unknown' });
+  assert.deepEqual(p.fogLimit(2, 'C', null, 1), { kind: 'unknown' });
+  assert.deepEqual(p.fogLimit(1, 'C', 2, 1), { kind: 'below' });
+  assert.deepEqual(p.fogLimit(0, 'C', 2, 1), { kind: 'below' });
+  for (const ctl of ['T', 'H', 'I']) assert.deepEqual(p.fogLimit(3, ctl, 2, 1), { kind: 'nogate' });
+});
+test('cityName uses strings, falls back to the key', () => {
+  assert.equal(p.cityName(strings, 'en', 'chennai').text, 'Chennai');
+  assert.equal(p.cityName(strings, 'ta', 'chennai').draft, true);
+  assert.deepEqual(p.cityName(strings, 'en', 'wx'), { text: 'Wx', draft: false });
+});
