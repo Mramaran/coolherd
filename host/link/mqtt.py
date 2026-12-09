@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import paho.mqtt.client as paho
 
-NAMES = ("in", "tel", "evt", "log", "stat", "lwt")
+NAMES = ("in", "tel", "evt", "log", "stat", "lwt", "ctx")
 
 
 class LinkError(RuntimeError):

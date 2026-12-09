@@ -1,7 +1,9 @@
 """Lock-step twin over MQTT (design 4.7). The shed, sensor, weather and rows are host/sil/run.py's own code;
 only the controller step becomes a round trip to the board or the emulator."""
 import argparse
+import math
 import os
+import re
 import secrets
 import statistics
 import sys
@@ -40,6 +42,27 @@ def setup_line(cfg, persist: bool = False) -> str:
         raise ValueError(f"unknown controller {cfg.ctl}")
     return (f"C;src=sim;ctl={CTL_NAME[cfg.ctl]};thr={thr[0] // 10}:{thr[1] // 10}:{thr[2] // 10};"
             f"delta={cfg.delta_d};learn={1 if cfg.learn else 0};persist={1 if persist else 0};reset=1")
+
+
+_CITY_RE = re.compile(r"[a-z]+")
+
+
+def city_key(path: str) -> str:
+    base = os.path.basename(path)
+    if "_" not in base:
+        return "unknown"
+    key = base.split("_", 1)[0]
+    return key if _CITY_RE.fullmatch(key) else "unknown"
+
+
+def ctx_line(city: str, row: Row, speed: float, dm_d: int, sprayed_l: float, wasted_l: float) -> str:
+    if not _CITY_RE.fullmatch(city):
+        raise ValueError(f"bad city {city!r}")
+    for name, v in (("sprayed_l", sprayed_l), ("wasted_l", wasted_l)):
+        if not math.isfinite(v) or v < 0:
+            raise ValueError(f"{name}={v} must be finite and non-negative")
+    return (f"city={city};t={row.t};n={row.n};x={max(0, round(speed))};dm={dm_d};"
+            f"wl={round(sprayed_l * 10)};ww={round(wasted_l * 10)}")
 
 
 def _expected_stat(cfg, persist: bool) -> dict[str, str]:
