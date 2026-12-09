@@ -1,6 +1,7 @@
 # make fw (from the repository root) or make -C fw: the CoolHerd firmware for the BGK-RA6E2 (R7FA6E2BB3CFM).
 #   FWNAME=ra6e2-p1   name reported in stat (default ra6e2-0.3, or ra6e2-0.3w with WDT=1)
 #   WDT=1             keep the generated OFS0 (IWDT auto-start) and also write coolherd-ofs0.srec
+#   PROBE=store       build fw/port/probe_store.c (data-flash probe, Task 12) instead of fw/port/main_loop.c
 # From fw/local.mk (untracked, see fw/local.mk.example):
 #   CH_MQTT_BROKER    the broker's host or IPv4 address, port 1883; required (no default)
 #   CH_MQTT_USER      the MQTT user name, also the topic prefix <u>/ch/...; default coolherd
@@ -66,7 +67,17 @@ CFLAGS  := $(TARGET) $(E2CODE) $(E2DEFS) $(PLAN) $(E2INC) $(OFS0_CFLAGS) -DCH_FW
 OWNWARN := -Werror
 
 FSP_SRCS := $(shell find $(E2)/ra -name '*.c') $(wildcard $(E2)/ra_gen/*.c) $(E2)/src/hal_warmstart.c
-OWN_SRCS := $(wildcard $(ROOT)/fw/port/*.c) $(wildcard $(ROOT)/fw/app/*.c) $(wildcard $(ROOT)/core/*.c)
+# Exactly one hal_entry: fw/port/main_loop.c, or with PROBE=<name> fw/port/probe_<name>.c instead.
+PROBE   ?=
+ifeq ($(PROBE),)
+ENTRY   := $(ROOT)/fw/port/main_loop.c
+else ifeq ($(PROBE),store)
+ENTRY   := $(ROOT)/fw/port/probe_store.c
+else
+$(error PROBE '$(PROBE)' is not known (only store))
+endif
+PORT_SRCS := $(filter-out $(ROOT)/fw/port/main_loop.c $(ROOT)/fw/port/probe_%.c,$(wildcard $(ROOT)/fw/port/*.c))
+OWN_SRCS := $(PORT_SRCS) $(ENTRY) $(wildcard $(ROOT)/fw/app/*.c) $(wildcard $(ROOT)/core/*.c)
 FSP_OBJS := $(patsubst $(ROOT)/%.c,$(OBJDIR)/%.o,$(FSP_SRCS))
 OWN_OBJS := $(patsubst $(ROOT)/%.c,$(OBJDIR)/%.o,$(OWN_SRCS))
 
@@ -85,8 +96,8 @@ endif
 .PHONY: all clean FORCE
 all: $(OUTPUTS)
 
-# Rebuild everything when the name, the watchdog variant or the MQTT settings change.
-OPTIONS := FWNAME=$(FWNAME) WDT=$(WDT) CC=$(CC) CH_MQTT_BROKER=$(CH_MQTT_BROKER) CH_MQTT_USER=$(CH_MQTT_USER)
+# Rebuild everything when the name, the watchdog variant, the probe or the MQTT settings change.
+OPTIONS := FWNAME=$(FWNAME) WDT=$(WDT) PROBE=$(PROBE) CC=$(CC) CH_MQTT_BROKER=$(CH_MQTT_BROKER) CH_MQTT_USER=$(CH_MQTT_USER)
 $(STAMP): FORCE
 	@mkdir -p $(B)
 	@echo "$(OPTIONS)" | cmp -s - $@ || echo "$(OPTIONS)" > $@

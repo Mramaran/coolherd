@@ -206,34 +206,6 @@ static const at_io_t s_at_io = {
 
 /* ------------------------------------------------------------------ loop */
 
-/* Microseconds since boot (wraps after 71 min; only differences are used). The AGT counts down from
- * period_counts - 1 to 0 and reloads (r_agt.c), and tick_callback adds 100 to tick_now_ms at each underflow, so
- * time = tick_now_ms * 1000 + (period_counts - 1 - counter) scaled to the 100 ms period. If the underflow
- * interrupt is pending and the counter has just reloaded, tick_now_ms has not caught up yet, so 100 ms is added. */
-static uint32_t probe_now_us(void)
-{
-    uint32_t const period = g_tick_timer_cfg.period_counts;
-    timer_status_t status = { .counter = 0U, .state = TIMER_STATE_STOPPED };
-
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    uint32_t ms = tick_now_ms();
-    fsp_err_t err = g_tick_timer.p_api->statusGet(g_tick_timer.p_ctrl, &status);
-    uint32_t pending = NVIC_GetPendingIRQ(VECTOR_NUMBER_AGT0_INT);
-    __set_PRIMASK(primask);
-
-    if (FSP_SUCCESS != err || status.counter >= period)
-    {
-        return ms * 1000U;
-    }
-    uint32_t pos = (period - 1U) - status.counter;
-    if (pending && pos < period / 2U)
-    {
-        ms += 100U;
-    }
-    return ms * 1000U + (uint32_t) (((uint64_t) pos * 100000U) / period);
-}
-
 /* Give the head of the queue to the AT layer when it is free. at_step first, with the time now, so the publish
  * timer starts from a fresh time (at_publish has no clock of its own). at_step can bring the session up or down,
  * which clears the queue, so the head is looked up only after it. A refusal of a valid line while the channel was
@@ -298,7 +270,7 @@ void hal_entry(void)
 
     for (;;)
     {
-        uint32_t pass_start = probe_now_us();
+        uint32_t pass_start = tick_now_us();
         uint16_t n;
 
         s_now = tick_now_ms();
@@ -333,7 +305,7 @@ void hal_entry(void)
             bio_wdt_refresh();
         }
 
-        uint32_t pass_us = probe_now_us() - pass_start;
+        uint32_t pass_us = tick_now_us() - pass_start;
         if (pass_us > g_pass_max_us)
         {
             g_pass_max_us = pass_us;

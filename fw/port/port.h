@@ -1,9 +1,10 @@
-/* Board port: the only layer that includes FSP headers (this header itself does not). The store comes with
- * Task 12. */
+/* Board port: the only layer that includes FSP headers (this header itself does not). */
 #ifndef PORT_H
 #define PORT_H
 
 #include <stdint.h>
+
+#include "coolherd.h"
 
 #ifndef CH_FW_NAME
 #error "CH_FW_NAME is set by fw/Makefile (FWNAME=...)"
@@ -15,6 +16,7 @@ extern volatile uint32_t g_ticks;
 void     tick_init(void);
 uint32_t tick_now_ms(void);            /* multiples of 100 */
 int      tick_take(void);              /* 1 once per elapsed 100 ms, else 0 */
+uint32_t tick_now_us(void);            /* AGT-based microseconds since tick_init; wraps after 71 min, use differences */
 
 /* board_io.c */
 void     bio_init(void);
@@ -40,5 +42,14 @@ void     uart_init(void);
 uint16_t uart_read(uint8_t *buf, uint16_t cap);
 int      uart_write(const char *bytes, uint16_t len);
 uint32_t uart_errors(void);            /* parity, framing, overrun and break events plus ring overflows */
+
+/* store.c: the ch_store_t of core/ on the RA6E2 data flash (design 4.5) through r_flash_hp (g_flash, blocking).
+ * Block b, word w is 0x08000000 + 64*b + 4*w; block >= 64 or word >= 16 returns -1. store_init opens the driver
+ * once and fills the four callbacks; it returns 0, or -1 when the driver did not open, and then every callback
+ * returns -1 (is_blank too). Needs tick_init first for the timings. Not re-entrant; never call from an ISR. */
+int      store_init(ch_store_t *out);
+uint32_t store_longest_us(void);       /* longest single flash call (blank check, program or erase) since boot */
+uint32_t store_last_us(void);          /* duration of the most recent flash call */
+uint32_t store_last_err(void);         /* fsp_err_t of the most recent failed driver call, 0 = none yet */
 
 #endif /* PORT_H */
