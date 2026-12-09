@@ -24,7 +24,7 @@ const state = {
   strings: null, lang: 'en', client: null, user: null, where: '', conn: { raw: '' },
   fw: null, src: null, lwt: null,
   tel: [], last: null, stat: null, events: [],
-  ctx: null, ctxSeen: 0,
+  ctx: null, ctxSeen: 0, fanOnMs: 0, fogOnMs: 0,
   seen: { 'p-heat': 0, 'p-dec': 0, 'p-alerts': 0, 'p-chart': 0, 'p-foot': 0 },
   quiet: true, drawPending: false, colours: null,
 };
@@ -211,7 +211,11 @@ function drawHeat(v, numFlash) {
 }
 
 function drawDecision(v, fc, numFlash) {
-  if (!v) return;
+  if (!v) {                                // after a (re)connect: no old state or motion may linger on the panel
+    for (const id of ['dec-fan', 'dec-fog']) $(id).classList.remove('spin', 'mist', 'on');
+    put('dec-fan-t', '–'); put('dec-fog-t', '–');
+    return;
+  }
   const lim = hasReading(v) ? fogLimit(v.zone, v.ctl, state.stat?.delta ?? null, fc?.dm ?? null) : { kind: 'fault' };
   const gated = lim.kind === 'need' || lim.kind === 'unknown';
   $('dec-pred').hidden = !gated;
@@ -239,7 +243,8 @@ function drawDecision(v, fc, numFlash) {
   $('dec-fan').classList.toggle('on', v.fan);
   $('dec-fog').classList.toggle('on', v.fog);
   const now = Date.now();                  // the words show the true state; only the motion is held
-  const live = !isStale(state.seen['p-dec'], now);   // no motion on a stale panel: it would look like live equipment
+  // no motion on a stale panel or once the board's last will says offline: it would look like live equipment
+  const live = !isStale(state.seen['p-dec'], now) && state.lwt !== 'offline';
   $('dec-fan').classList.toggle('spin', live && holdOn(v.fan, state.fanOnMs, now, ACT_HOLD_MS));
   $('dec-fog').classList.toggle('mist', live && holdOn(v.fog, state.fogOnMs, now, ACT_HOLD_MS));
 }

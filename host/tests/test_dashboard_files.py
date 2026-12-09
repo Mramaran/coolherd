@@ -47,5 +47,7 @@ def test_the_fan_and_fogger_icons_are_inline_and_respect_reduced_motion():
     css = (D / "style.css").read_text(encoding="utf-8")
     rm = css[css.index("prefers-reduced-motion"):]
     assert "@keyframes" in css and ".spin" in rm and ".mist" in rm
+    import re
+    assert re.search(r"\.act\.spin \.blades\s*\{\s*animation:\s*none", rm) and re.search(r"\.act\.mist \.drops circle\s*\{\s*animation:\s*none", rm)
     js = (D / "app.js").read_text(encoding="utf-8")
     assert "'dec-fan-t'" in js and "'dec-fog-t'" in js and "holdOn" in js
