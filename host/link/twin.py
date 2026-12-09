@@ -14,6 +14,7 @@ from host import coolherd_ffi as ch
 from host.link.labels import label_for
 from host.link.lines import CTL_NAME, parse_kv, parse_tel
 from host.link.mqtt import Link, LinkError, Settings, from_env
+from host.sil import metrics
 from host.sil import run as sil
 from host.sil.run import Row
 
@@ -28,6 +29,7 @@ class Result:
     complete: bool
     resends: int
     rtt_ms: list[float]
+    ctx_failures: int = 0
 
 
 def setup_line(cfg, persist: bool = False) -> str:
@@ -165,7 +167,7 @@ class _Board:
 
 def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: int, speed: float = 0.0,
         persist: bool = False, resend_s: float = 2.0, max_resend: int = 5, stat_timeout_s: float = 5.0,
-        out: str | None = None) -> Result:
+        out: str | None = None, city: str | None = None) -> Result:
     line = setup_line(cfg, persist)
     count = round(days * sil.SAMPLES_PER_DAY)
     if out is not None:                       # an old trace at this path never survives a run that fails early
@@ -173,6 +175,8 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
     link = Link(settings, "twin-" + secrets.token_hex(4))
     link.start(subscribe=("tel", "stat"))
     rows: list[Row] = []
+    sprayed = wasted = 0.0
+    ctx_failures = 0
     try:
         board = _Board(link, speed, resend_s, max_resend)
         fw = board.setup(line, _expected_stat(cfg, persist), stat_timeout_s)
@@ -180,6 +184,13 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
         try:
             for r in sil.iter_run(weather, shed, cfg, start, days, seed, stepper=board.step):
                 rows.append(r)
+                if city is not None:
+                    sprayed += r.fog * metrics._SAMPLE_H * metrics.RATINGS["fog_l_per_h"]
+                    wasted += r.waste_kg
+                    try:                      # a bad value or a publish error must never stop the run
+                        link.publish("ctx", ctx_line(city, r, speed, cfg.delta_max_d, sprayed, wasted))
+                    except Exception:
+                        ctx_failures += 1
         except BaseException:                 # LinkError, ValueError, Ctrl-C: the trace says it is incomplete
             if out is not None and rows:
                 _write(rows, out, f"INCOMPLETE after {len(rows)} of {count} samples; {label}")
@@ -188,7 +199,7 @@ def run(settings: Settings, weather, shed, cfg, start: int, days: float, seed: i
         link.stop()
     if out is not None:
         _write(rows, out, label)
-    return Result(rows, label, fw, True, board.resends, board.rtt_ms)
+    return Result(rows, label, fw, True, board.resends, board.rtt_ms, ctx_failures)
 
 
 def _write(rows, path: str, label: str) -> None:
@@ -231,13 +242,15 @@ def main(argv=None) -> int:
         cfg.learn = 0
     try:
         res = run(settings, wx, sil._SHED[a.shed], cfg, wx.start, a.days, a.seed, speed=a.speed,
-                  persist=a.persist, out=a.out)
+                  persist=a.persist, out=a.out, city=city_key(a.weather))
     except (LinkError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("stopped; the trace says INCOMPLETE", file=sys.stderr)
         return 130
+    if res.ctx_failures:
+        print(f"ctx publish failures {res.ctx_failures}")
     r = res.rtt_ms
     print(f"{len(res.rows)} rows -> {a.out}  [{res.label}]")
     print(f"resends {res.resends}; round trip median {statistics.median(r):.2f} ms, "
