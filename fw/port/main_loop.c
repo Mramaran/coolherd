@@ -5,8 +5,8 @@
  * store that is all blank and refuses every write (the log ring stores nothing; lo and hi stay 0) and boot
  * counters (1, 0).
  *
- * Decision B (no retain): the last stat line the node publishes is kept and sent again every 10 s while the
- * MQTT session is up, so a PC tool that subscribes later sees stat within 10 s. */
+ * Decision B (no retain): the last stat line the node publishes is kept and sent again every 3 s while the
+ * MQTT session is up, so a PC tool that subscribes later sees stat within 3 s (the twin waits 5 s for stat at connect). */
 #include <string.h>
 
 #include "hal_data.h"
@@ -24,7 +24,7 @@
 #error "CH_MQTT_USER is set by fw/Makefile (default coolherd)"
 #endif
 
-#define STAT_REPEAT_MS 10000U
+#define STAT_REPEAT_MS 3000U
 #define RX_CHUNK       64U
 
 volatile uint32_t g_ticks;
@@ -32,7 +32,7 @@ volatile uint32_t g_hung;              /* 1 after the node called hang (C;hang=1
 volatile uint32_t g_pass_max_us;       /* longest loop pass */
 volatile uint32_t g_out_refused;       /* lines refused before the queue for their content (never expected) */
 volatile uint32_t g_out_sent;          /* lines taken by at_publish */
-volatile uint32_t g_stat_repeats;      /* stat lines re-sent by the 10 s repeat */
+volatile uint32_t g_stat_repeats;      /* stat lines re-sent by the 3 s repeat */
 
 static ch_node_t   s_node;
 static at_t        s_at;
