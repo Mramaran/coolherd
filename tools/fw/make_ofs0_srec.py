@@ -27,6 +27,13 @@ def ofs0_srec(word):
     return record("3", data) + "\n" + record("7", (0).to_bytes(4, "big")) + "\n"
 
 
+def bits_line(word):
+    """Which bits differ from the erased value 0xFFFFFFFF (the board's OFS0 as read in B0)."""
+    diff = word ^ 0xFFFFFFFF
+    bits = [str(b) for b in range(32) if diff >> b & 1]
+    return "bits differing from 0xFFFFFFFF: " + (", ".join(bits) if bits else "none")
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
@@ -54,6 +61,7 @@ def main(argv):
         return 1
     os.replace(tmp, out)
     print(f"{out}: OFS0 0x{OFS0_ADDR:08X} = 0x{word:08X} (bytes {img[0][2].hex(' ').upper()})")
+    print(bits_line(word))
     return 0
 
 

@@ -3,6 +3,8 @@
 # Reads twice (a/, b/), compares, writes SHA256SUMS. Nothing is ever written to the board:
 # the J-Link command file may only contain connect, h, savebin, mem32, sleep, exit, and this
 # script greps its own generated file for write-type commands before it calls JLinkExe.
+# It halts the core (the command file's `h`) and never resumes it, so the firmware stays stopped afterwards:
+# unplug and re-plug the board after a backup (which also restarts the IWDT, see fw/README.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

@@ -5,6 +5,9 @@
 # A person must type yes at the terminal (/dev/tty): no pipe, script or agent can answer. On yes: J-Link
 # loadfile, r, g; then the written ranges are read back with savebin and compared with the file's bytes.
 # Exit 0 only when the read-back matches. Every generated J-Link command file is checked before JLinkExe runs.
+# The input must be named *.srec (J-Link picks the file format from the extension). It is copied once into the
+# temp dir as image.srec, and the SHA-256, the ranges, the extracted read-back reference and loadfile all use
+# that copy, so the file that was shown is the file that is written.
 #   usage: tools/fw/flash.sh <srec> [--allow-ofs0]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,6 +30,7 @@ for a in "$@"; do
 done
 [ -n "$SREC" ] || die "usage: tools/fw/flash.sh <srec> [--allow-ofs0]"
 [ -f "$SREC" ] || die "no such file: $SREC"
+[[ $SREC == *.srec ]] || die "the file name must end in .srec (J-Link takes the format from the extension): $SREC"
 SREC=$(realpath -e -- "$SREC")
 # The path goes into a J-Link command file: allow only characters that cannot split or extend a command.
 [[ $SREC =~ ^[A-Za-z0-9._/+-]+$ ]] || die "path has characters not allowed in a J-Link command file: $SREC"
@@ -34,24 +38,26 @@ SREC=$(realpath -e -- "$SREC")
 mkdir -p build
 TMP=$(mktemp -d build/flash.XXXXXX)
 TMP=$(realpath -e -- "$TMP")
+IMG=$TMP/image.srec
 JLINK_RAN=0
 cleanup() {
     rm -f "$TMP/write.jlink"
     if [ "$JLINK_RAN" = 0 ]; then rm -rf "$TMP"; fi
 }
 trap cleanup EXIT
+cp -- "$SREC" "$IMG"
 
 echo "file:    $SREC"
-echo "size:    $(stat -c %s "$SREC") bytes"
-echo "sha256:  $(sha256sum "$SREC" | cut -d' ' -f1)"
+echo "size:    $(stat -c %s "$IMG") bytes"
+echo "sha256:  $(sha256sum "$IMG" | cut -d' ' -f1)"
 echo "ranges:"
-python3 -I "$RANGES" "$SREC" | sed 's/^/  /' || CODE=3 die "malformed S-record file, nothing written"
+python3 -I "$RANGES" "$IMG" | sed 's/^/  /' || CODE=3 die "malformed S-record file, nothing written"
 
 if [ "$ALLOW_OFS0" = 1 ]; then
-    python3 -I "$RANGES" "$SREC" --exact 0100A100-0100A103 --extract "$TMP/image" >/dev/null \
+    python3 -I "$RANGES" "$IMG" --exact 0100A100-0100A103 --extract "$TMP/image" >/dev/null \
         || CODE=3 die "--allow-ofs0 takes a file that writes exactly 0x0100A100-0x0100A103 and nothing else; nothing written"
 else
-    python3 -I "$RANGES" "$SREC" --within 00000000-0003FFFF --extract "$TMP/image" >/dev/null \
+    python3 -I "$RANGES" "$IMG" --within 00000000-0003FFFF --extract "$TMP/image" >/dev/null \
         || CODE=3 die "a range lies outside code flash 0x00000000-0x0003FFFF (option words need --allow-ofs0); nothing written"
 fi
 
@@ -110,8 +116,8 @@ IFS= read -r answer < /dev/tty || CODE=5 die "no answer read from the terminal; 
 [ "$answer" = yes ] || CODE=5 die "answer was not yes; nothing written"
 
 write=$TMP/write.jlink
-printf 'connect\nloadfile %s\nr\ng\nexit\n' "$SREC" > "$write"
-check_cmdfile "$write" "(connect|r|g|exit|loadfile $(printf '%s' "$SREC" | sed 's/[.+]/\\&/g'))"
+printf 'connect\nloadfile %s\nr\ng\nexit\n' "$IMG" > "$write"
+check_cmdfile "$write" "(connect|r|g|exit|loadfile $(printf '%s' "$IMG" | sed 's/[.+]/\\&/g'))"
 [ "$(grep -c '^loadfile ' "$write")" = 1 ] || CODE=2 die "more than one loadfile in $write"
 JLINK_RAN=1
 "${JLINK[@]}" -CommandFile "$write" > "$TMP/write.log" 2>&1 || true
