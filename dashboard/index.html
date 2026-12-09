@@ -10,7 +10,8 @@
 <header id="top">
   <div id="banner" class="banner">NOT CONNECTED</div>
   <div class="top-right">
-    <span id="presence" class="presence offline">offline</span>
+    <span id="mode-tag" class="mode-tag" hidden></span>
+    <span id="presence" class="presence offline"><span class="dot" aria-hidden="true"></span><span id="presence-t">offline</span></span>
     <span class="langs" role="group" aria-label="Language">
       <button type="button" data-lang="ta" lang="ta">த</button>
       <button type="button" data-lang="hi" lang="hi">हि</button>
@@ -27,6 +28,9 @@
   <button type="submit">Connect</button>
   <span id="c-status" class="c-status"></span>
 </form>
+<div id="conn-line" class="conn-line" hidden>
+  <span id="conn-text"></span> · <button type="button" id="conn-change" class="link">change</button>
+</div>
 
 <div id="controls" class="controls" hidden>
   <button type="button" data-cmd="C;src=sim">SIM</button>
@@ -39,35 +43,68 @@
   <button type="button" data-cmd="C;sync=1">Sync log</button>
 </div>
 
-<main class="grid">
-  <section id="p-air" class="panel">
-    <h2>Air <span class="src" data-src></span></h2>
-    <div class="big"><span id="air-t">–</span> °C &nbsp; <span id="air-rh">–</span> %</div>
-    <div>THI <span id="air-thi">–</span></div>
-    <div>Wet bulb <span id="air-tw">–</span> °C</div>
+<main class="page">
+  <div id="ctx-line" class="ctx-line row" hidden>
+    <span><span id="ctx-city"></span><span class="sep">·</span><span id="ctx-date" class="num"></span><span class="sep">·</span><span id="ctx-time" class="num"></span><span class="sep">·</span><span id="ctx-speed"></span><span id="ctx-draft" class="draft"></span></span>
+    <span class="src twin">twin</span>
+  </div>
+
+  <div class="cols row">
+    <section id="p-heat" class="col heat">
+      <h2><span id="h-heat">Heat index</span> <span class="src" data-src></span></h2>
+      <div class="thi-line"><span id="thi" class="thi num">–</span><span class="unit">THI</span></div>
+      <div><span id="zone-label" class="zone-label">–</span></div>
+      <div id="scale" class="scale" aria-hidden="true">
+        <div class="track">
+          <span class="seg" data-z="0"></span><span class="seg" data-z="1"></span><span class="seg" data-z="2"></span><span class="seg" data-z="3"></span>
+          <span id="scale-mark" class="mark" hidden></span>
+        </div>
+        <div class="ticks">
+          <span class="tick num start">60</span>
+          <span class="tick num thr" data-i="0"></span><span class="tick num thr" data-i="1"></span><span class="tick num thr" data-i="2"></span>
+          <span class="tick num end">100</span>
+        </div>
+      </div>
+      <div class="air num"><span id="air-t">–</span> °C<span class="sep">·</span><span id="air-rh">–</span> % RH<span class="sep">·</span>wet bulb <span id="air-tw">–</span> °C</div>
+    </section>
+
+    <section id="p-dec" class="col dec">
+      <h2><span id="h-dec">Fog decision</span> <span class="src" data-src></span></h2>
+      <div id="dec-pred">
+        <div class="pred num"><span id="dec-now">–</span><span class="arrow">→</span><span id="dec-thp" class="thp">–</span></div>
+        <div class="muted" id="dec-after">predicted after fog</div>
+        <div class="gainline num"><span id="dec-drop-l">drop</span> <span id="dec-gain">–</span><span id="dec-needs-wrap"><span class="sep">·</span><span id="dec-needs"></span> <span id="dec-which" class="muted"></span></span></div>
+      </div>
+      <div id="dec-gate" class="gate" hidden><span id="dec-gate-t"></span><span id="dec-gate-draft" class="draft"></span></div>
+      <div class="why"><span id="dec-why">–</span><span id="dec-why-draft" class="draft"></span></div>
+      <div class="acts"><span id="dec-fan" class="act fan">–</span><span id="dec-fog" class="act fog">–</span></div>
+    </section>
+  </div>
+
+  <div class="water row">
+    <h2><span id="h-water">Water (simulated shed model)</span></h2>
+    <span id="water-v" class="water-v num"></span>
+    <span id="water-none" class="muted"></span><span id="water-draft" class="draft"></span>
+    <span class="src twin">twin</span>
+  </div>
+
+  <section id="p-chart" class="chart row">
+    <h2><span>THI · after fog · 30-min forecast · fans · fog</span> <span class="src" data-src></span></h2>
+    <canvas id="chart"></canvas>
+    <div class="legend"><span class="k now">THI now</span><span class="k thp">after fog</span><span class="k fc">forecast</span><span class="k fan">fans</span><span class="k fog">fog</span></div>
   </section>
-  <section id="p-dec" class="panel">
-    <h2>Decision <span class="src" data-src></span></h2>
-    <div class="big"><span id="dec-zone-l">Zone</span> <span id="dec-zone">–</span> &nbsp; <span id="dec-fan">–</span></div>
-    <div>Fog <span id="dec-fog">–</span></div>
-    <div><span id="dec-why">–</span> <span id="dec-why-draft" class="draft"></span></div>
-    <div class="small">gain <span id="dec-gain">–</span></div>
-  </section>
-  <section id="p-alerts" class="panel">
-    <h2>Alerts <span class="src" data-src></span></h2>
+
+  <section id="p-alerts" class="alerts-sec row">
+    <h2><span id="h-alerts">Alerts</span> <span class="src" data-src></span></h2>
     <ol id="alerts" class="alerts"></ol>
   </section>
-  <section id="p-chart" class="panel wide">
-    <h2>THI now, predicted after fog, 30-min forecast; fan and fog <span class="src" data-src></span></h2>
-    <canvas id="chart" width="900" height="240"></canvas>
-    <div class="legend"><span class="k now">THI now</span> <span class="k thp">after fog</span> <span class="k fc">forecast</span> <span class="k fan">fan</span> <span class="k fog">fog</span></div>
-  </section>
-  <footer id="p-foot" class="panel wide foot">
-    <span>Controller: <span id="f-ctl">–</span></span>
-    <span>ε <span id="f-eps">–</span></span>
-    <span>μ <span id="f-mu">–</span></span>
-    <span>thresholds <span id="f-thr">–</span></span>
-    <span>Δ <span id="f-delta">–</span></span>
+
+  <footer id="p-foot" class="foot row num">
+    <span><span id="f-ctl-l">Controller</span> <b id="f-ctl">–</b></span>
+    <span>ε <b id="f-eps">–</b></span>
+    <span>μ <b id="f-mu">–</b></span>
+    <span>thresholds <b id="f-thr">–</b></span>
+    <span>Δ <b id="f-delta">–</b></span>
     <span class="src" data-src></span>
   </footer>
 </main>

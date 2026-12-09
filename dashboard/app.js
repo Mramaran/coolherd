@@ -1,86 +1,217 @@
-// CoolHerd dashboard. Reads the board's lines over MQTT-over-WebSocket and draws them.
+// CoolHerd dashboard. Reads the board's lines (and the twin's ctx line) over MQTT-over-WebSocket and draws them.
 // Every received value reaches the page through textContent; the chart is drawn on a canvas.
-import { parseLine, telView, statView, banner, text, isStale, dayToDate } from './proto.js';
+import {
+  parseLine, telView, statView, banner, text, isStale, dayToDate,
+  ctxView, ctxVisible, fogLimit, cityName,
+} from './proto.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const CONTROLS = params.get('controls') === '1';
 const CTL_NAME = { C: 'CoolHerd', T: 'Timer', H: 'Thermostat', I: 'THI only' };
+const TOPICS = ['tel', 'evt', 'stat', 'lwt', 'ctx'];
 const KEEP_TEL = 360;
 const KEEP_EVT = 50;
+const THI_LO = 60, THI_HI = 100;
+const BAD_EVENTS = new Set(['FOG_BLOCKED', 'HEAT_SEVERE', 'SENSOR_FAULT', 'FAILSAFE_ON']);
+const LOCALE = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN' };
+// host/twin/weather.py reads the CSV's local farm time (Asia/Kolkata) and turns it into true Unix seconds,
+// so t is UTC-based and has to be shown back in the farm's zone, whatever zone the viewing PC is in.
+const FARM_TZ = 'Asia/Kolkata';
 
 const state = {
-  strings: null, lang: 'en', client: null, user: null,
+  strings: null, lang: 'en', client: null, user: null, where: '',
   fw: null, src: null, lwt: null,
   tel: [], last: null, stat: null, events: [],
-  seen: { 'p-air': 0, 'p-dec': 0, 'p-alerts': 0, 'p-chart': 0, 'p-foot': 0 },
-  srcOf: {},
+  ctx: null, ctxSeen: 0,
+  seen: { 'p-heat': 0, 'p-dec': 0, 'p-alerts': 0, 'p-chart': 0, 'p-foot': 0 },
+  quiet: true, drawPending: false, colours: null,
 };
 
 function tr(key, vars) {
   return state.strings ? text(state.strings, state.lang, key, vars) : { text: key, draft: false };
 }
 
-function setText(id, value) { $(id).textContent = value; }
+// Sets a text; a changed value gets the short highlight unless the change comes from a language switch.
+function put(id, value, flash) {
+  const el = $(id);
+  const s = String(value);
+  if (el.textContent === s) return;
+  const first = el.textContent === '' || el.textContent === '–';
+  el.textContent = s;
+  if (flash && !first && !state.quiet) {
+    el.classList.remove('chg');
+    void el.offsetWidth;
+    el.classList.add('chg');
+  }
+}
+
+function draftMark(id, isDraft) { $(id).textContent = isDraft ? '(' + tr('ui.draft').text + ')' : ''; }
 
 function mark(panel, src) {
   state.seen[panel] = Date.now();
-  state.srcOf[panel] = src;
   const tag = $(panel).querySelector('[data-src]');
-  tag.textContent = src || '';
-  tag.className = 'src ' + (src === 'S' || src === 'R' ? src : '');
+  tag.textContent = src === 'S' || src === 'R' ? src : '';
+}
+
+// The twin's context, only while it is fresh and the newest telemetry is simulated.
+function freshCtx() {
+  return ctxVisible(state.ctxSeen, Date.now(), state.last ? state.last.src : null) ? state.ctx : null;
+}
+
+function fmtDate(t) {
+  try {
+    return new Date(t * 1000).toLocaleDateString(LOCALE[state.lang], { timeZone: FARM_TZ, day: 'numeric', month: 'short', year: 'numeric' });
+  } catch (e) { return new Date(t * 1000).toISOString().slice(0, 10); }
+}
+
+function fmtTime(t) {
+  try {
+    return new Date(t * 1000).toLocaleTimeString(LOCALE[state.lang], { timeZone: FARM_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  } catch (e) { return new Date(t * 1000).toISOString().slice(11, 16); }
 }
 
 function timeLabel(t) {
   if (t < 1000000000) return '+' + t + ' s';           // unsynced: seconds since boot
-  const d = new Date(t * 1000);
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return fmtTime(t);
 }
+
+const pct = (v) => (Math.min(THI_HI, Math.max(THI_LO, v)) - THI_LO) / (THI_HI - THI_LO) * 100;
 
 // ------------------------------------------------------------------ drawing
 
-function drawBanner() {
+function drawHeader() {
   const b = $('banner');
-  if (!state.client) { b.textContent = 'NOT CONNECTED'; b.className = 'banner'; return; }
-  const s = banner(state.fw, state.src);
-  b.textContent = s;
-  b.className = 'banner' + (s.startsWith('UNKNOWN') ? ' unknown' : '');
+  if (!state.client) { b.textContent = 'NOT CONNECTED'; b.className = 'banner'; }
+  else {
+    const s = banner(state.fw, state.src);
+    b.textContent = s;
+    b.className = 'banner' + (s.startsWith('UNKNOWN') ? ' unknown' : '');
+  }
+  const tag = $('mode-tag');
+  tag.hidden = !(state.client && (state.src === 'S' || state.src === 'R'));
+  if (!tag.hidden) tag.textContent = tr(state.src === 'S' ? 'ui.tag_sim' : 'ui.tag_real').text;
 }
 
 function drawPresence() {
-  const stale = !state.last || isStale(state.seen['p-air'], Date.now());
+  const stale = !state.last || isStale(state.seen['p-heat'], Date.now());
   const online = state.client && state.lwt !== 'offline' && !stale;
-  const p = $('presence');
-  p.textContent = tr(online ? 'ui.online' : 'ui.offline').text;
-  p.className = 'presence ' + (online ? 'online' : 'offline');
+  $('presence-t').textContent = tr(online ? 'ui.online' : 'ui.offline').text;
+  $('presence').className = 'presence ' + (online ? 'online' : 'offline');
 }
 
-function drawTel() {
-  const v = state.last;
-  if (!v) return;
-  setText('air-t', v.tC.toFixed(1));
-  setText('air-rh', v.rh.toFixed(0));
-  setText('air-thi', v.thi.toFixed(1));
-  setText('air-tw', v.twC.toFixed(1));
-  setText('dec-zone-l', tr('ui.zone').text);
-  setText('dec-zone', String(v.zone));
-  setText('dec-fan', tr(v.fan ? 'ui.fan_on' : 'ui.fan_off').text);
-  setText('dec-fog', v.fog ? 'ON' : 'OFF');
-  const why = tr('why.' + v.why);
-  setText('dec-why', why.text);
-  setText('dec-why-draft', why.draft ? '(' + tr('ui.draft').text + ')' : '');
-  const delta = state.stat ? state.stat.delta : null;
-  setText('dec-gain', v.gain.toFixed(1) + (delta !== null ? '  (Δ ' + delta.toFixed(1) + ')' : ''));
-  setText('f-eps', v.eps.toFixed(2));
-  setText('f-mu', v.mu.toFixed(2));
+function drawLabels() {
+  put('h-heat', tr('ui.heat_index').text);
+  put('h-dec', tr('ui.fog_decision').text);
+  put('h-water', tr('ui.water').text);
+  put('h-alerts', tr('ui.alerts').text);
+  put('f-ctl-l', tr('ui.controller').text);
+  put('dec-after', tr('ui.after_fog').text);
+  put('dec-drop-l', tr('ui.drop').text);
 }
 
-function drawStat() {
+function drawCtx(fc) {
+  $('ctx-line').hidden = !fc;
+  if (!fc) return;
+  const city = cityName(state.strings, state.lang, fc.city);
+  const speed = fc.x === 0 ? tr('ui.fastest') : tr('ui.accelerated', { x: fc.x });
+  put('ctx-city', city.text);
+  put('ctx-date', fmtDate(fc.t));
+  put('ctx-time', fmtTime(fc.t));
+  put('ctx-speed', speed.text);
+  draftMark('ctx-draft', city.draft || speed.draft);
+}
+
+function drawWater(fc) {
+  $('water-v').hidden = !fc;
+  $('water-none').hidden = !!fc;
+  if (fc) {
+    const line = tr('ui.water_line', { sprayed: fc.wl.toFixed(1), wasted: fc.ww.toFixed(1) });
+    put('water-v', line.text);
+    draftMark('water-draft', line.draft);
+  } else {
+    const none = tr('ui.no_sim_water');
+    put('water-none', none.text);
+    draftMark('water-draft', none.draft);
+  }
+}
+
+function drawScale(thi) {
   const s = state.stat;
-  if (!s) return;
-  setText('f-ctl', CTL_NAME[s.ctl] || s.ctl);
-  setText('f-thr', s.thr.join('/'));
-  setText('f-delta', s.delta.toFixed(1));
+  const segs = $('scale').querySelectorAll('.seg');
+  const ticks = $('scale').querySelectorAll('.tick.thr');
+  const bounds = s ? [THI_LO, ...s.thr, THI_HI] : null;
+  segs.forEach((seg, i) => {
+    seg.hidden = !bounds;
+    if (!bounds) return;
+    const a = pct(bounds[i]), b = pct(Math.max(bounds[i], bounds[i + 1]));
+    seg.style.left = a + '%';
+    seg.style.width = (b - a) + '%';
+  });
+  ticks.forEach((tick, i) => {
+    tick.hidden = !s;
+    if (!s) return;
+    tick.textContent = String(s.thr[i]);
+    tick.style.left = pct(s.thr[i]) + '%';
+  });
+  const m = $('scale-mark');
+  m.hidden = thi === null;
+  if (thi !== null) m.style.left = pct(thi) + '%';
+}
+
+function drawHeat(v, numFlash) {
+  if (!v) { drawScale(null); return; }
+  put('thi', v.thi.toFixed(1), numFlash);
+  const z = $('zone-label');
+  z.textContent = tr('ui.zone').text + ' ' + v.zone;
+  z.className = 'zone-label' + (v.zone >= 0 && v.zone <= 3 ? ' z' + v.zone : '');
+  drawScale(v.thi);
+  put('air-t', v.tC.toFixed(1), numFlash);
+  put('air-rh', v.rh.toFixed(0), numFlash);
+  put('air-tw', v.twC.toFixed(1), numFlash);
+}
+
+function drawDecision(v, fc, numFlash) {
+  if (!v) return;
+  const lim = fogLimit(v.zone, v.ctl, state.stat?.delta ?? null, fc?.dm ?? null);
+  const gated = lim.kind === 'need' || lim.kind === 'unknown';
+  $('dec-pred').hidden = !gated;
+  $('dec-gate').hidden = gated;
+  if (gated) {
+    put('dec-now', v.thi.toFixed(1), numFlash);
+    put('dec-thp', v.thp.toFixed(1), numFlash);
+    put('dec-gain', v.gain.toFixed(1), numFlash);
+    $('dec-needs-wrap').hidden = lim.kind !== 'need';
+    $('dec-gain').classList.toggle('short', lim.kind === 'need' && v.gain < lim.need);
+    if (lim.kind === 'need') {
+      put('dec-needs', tr('ui.needs', { need: lim.need.toFixed(1) }).text);
+      put('dec-which', '(' + (lim.which === 'delta' ? 'Δ' : 'Δmax') + ' · ' + tr('ui.zone').text + ' ' + v.zone + ')');
+    }
+  } else {
+    const gate = tr(lim.kind === 'below' ? 'ui.below_fog_zone' : 'ui.no_gate');
+    put('dec-gate-t', gate.text, true);
+    draftMark('dec-gate-draft', gate.draft);
+  }
+  const why = tr('why.' + v.why);
+  put('dec-why', why.text, true);
+  draftMark('dec-why-draft', why.draft);
+  put('dec-fan', tr(v.fan ? 'ui.fan_on' : 'ui.fan_off').text, true);
+  put('dec-fog', tr(v.fog ? 'ui.fog_on' : 'ui.fog_off').text, true);
+  $('dec-fan').classList.toggle('on', v.fan);
+  $('dec-fog').classList.toggle('on', v.fog);
+}
+
+function drawFoot(v) {
+  const s = state.stat;
+  if (s) {
+    put('f-ctl', CTL_NAME[s.ctl] || s.ctl, true);
+    put('f-thr', s.thr.join('/'), true);
+    put('f-delta', s.delta.toFixed(1), true);
+  }
+  if (v) {
+    put('f-eps', v.eps.toFixed(2));
+    put('f-mu', v.mu.toFixed(2));
+  }
 }
 
 function drawAlerts() {
@@ -88,6 +219,7 @@ function drawAlerts() {
   list.replaceChildren();
   for (const e of state.events.slice().reverse()) {
     const li = document.createElement('li');
+    if (BAD_EVENTS.has(e.code)) li.className = 'bad';
     const time = document.createElement('span');
     time.className = 'time';
     time.textContent = timeLabel(e.t);
@@ -98,49 +230,78 @@ function drawAlerts() {
     if (msg.draft) {
       const d = document.createElement('span');
       d.className = 'draft';
-      d.textContent = ' (' + tr('ui.draft').text + ')';
+      d.textContent = '(' + tr('ui.draft').text + ')';
       li.append(d);
     }
     list.append(li);
   }
 }
 
+function readColours() {
+  const css = getComputedStyle(document.documentElement);
+  const c = {};
+  for (const k of ['paper', 'ink', 'muted', 'rule', 'z0', 'z1', 'z2', 'z3', 'fog', 'fan']) c[k] = css.getPropertyValue('--' + k).trim();
+  return c;
+}
+
 function drawChart() {
   const c = $('chart');
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+  if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
   const g = c.getContext('2d');
-  const W = c.width, H = c.height, barH = 36, top = 8, plotH = H - barH - top - 18;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
-  const pts = state.tel;
-  const lo = 60, hi = 100;
-  const y = (thi) => top + plotH * (1 - (Math.min(hi, Math.max(lo, thi)) - lo) / (hi - lo));
+  const col = state.colours || (state.colours = readColours());
+  const left = 30, top = 6, stripH = 10, plotBottom = H - 2 * stripH - 14;
+  const plotH = plotBottom - top, plotW = W - left - 2;
+  const y = (thi) => top + plotH * (1 - pct(thi) / 100);
   g.font = '11px system-ui, sans-serif';
-  g.fillStyle = '#6b716d';
-  g.strokeStyle = '#e4e1d8';
-  g.lineWidth = 1;
-  for (const v of [70, 80, 90]) {
-    g.beginPath(); g.moveTo(30, y(v)); g.lineTo(W, y(v)); g.stroke();
-    g.fillText(String(v), 2, y(v) + 4);
+  g.textBaseline = 'middle';
+
+  const s = state.stat;
+  if (s) {
+    const b = [THI_LO, ...s.thr, THI_HI];
+    g.globalAlpha = 0.13;
+    for (let i = 0; i < 4; i++) {
+      if (b[i + 1] <= b[i]) continue;
+      g.fillStyle = col['z' + i];
+      g.fillRect(left, y(b[i + 1]), plotW, y(b[i]) - y(b[i + 1]));
+    }
+    g.globalAlpha = 1;
   }
-  if (state.stat) {
-    g.strokeStyle = '#d9a3a0'; g.setLineDash([4, 4]);
-    for (const v of state.stat.thr) { g.beginPath(); g.moveTo(30, y(v)); g.lineTo(W, y(v)); g.stroke(); }
-    g.setLineDash([]);
+  g.strokeStyle = col.rule; g.lineWidth = 1; g.fillStyle = col.muted;
+  for (const v of (s ? s.thr : [70, 80, 90])) {
+    const yy = Math.round(y(v)) + 0.5;
+    g.beginPath(); g.moveTo(left, yy); g.lineTo(left + plotW, yy); g.stroke();
+    g.fillText(String(v), 2, yy);
   }
+  g.beginPath(); g.moveTo(left, plotBottom + 0.5); g.lineTo(left + plotW, plotBottom + 0.5); g.stroke();
+  const sy1 = plotBottom + 6, sy2 = sy1 + stripH + 4;
+  g.fillText('fan', 2, sy1 + stripH / 2); g.fillText('fog', 2, sy2 + stripH / 2);
+
+  const pts = state.tel;
   if (pts.length < 1) return;
-  const x = (i) => 30 + (W - 34) * (pts.length === 1 ? 1 : i / (KEEP_TEL - 1));
-  const line = (key, color) => {
-    g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+  const x = (i) => left + plotW * (pts.length === 1 ? 1 : i / (KEEP_TEL - 1));
+  const line = (key, colour, width, dash) => {
+    g.strokeStyle = colour; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = 'round';
+    g.beginPath();
     pts.forEach((p, i) => (i ? g.lineTo(x(i), y(p[key])) : g.moveTo(x(i), y(p[key]))));
     g.stroke();
   };
-  line('fc', '#c47f17'); line('thp', '#2b6cb0'); line('thi', '#1d2320');
-  const by = H - barH;
-  const w = Math.max(1, (W - 34) / KEEP_TEL);
+  line('fc', col.z2, 1.5, [5, 4]);
+  line('thp', col.fog, 1.75, []);
+  line('thi', col.ink, 2.25, []);
+  g.setLineDash([]);
+  const w = Math.max(1, plotW / KEEP_TEL) + 0.5;
+  g.globalAlpha = 0.7;
   pts.forEach((p, i) => {
-    if (p.fan) { g.fillStyle = '#9bb5a6'; g.fillRect(x(i), by, w, 14); }
-    if (p.fog) { g.fillStyle = '#8fb3e0'; g.fillRect(x(i), by + 18, w, 14); }
+    if (p.fan) { g.fillStyle = col.fan; g.fillRect(x(i), sy1, w, stripH); }
+    if (p.fog) { g.fillStyle = col.fog; g.fillRect(x(i), sy2, w, stripH); }
   });
-  g.fillStyle = '#6b716d'; g.fillText('fan', 2, by + 11); g.fillText('fog', 2, by + 29);
+  g.globalAlpha = 1;
 }
 
 function drawStale() {
@@ -151,7 +312,20 @@ function drawStale() {
 }
 
 function drawAll() {
-  drawBanner(); drawPresence(); drawTel(); drawStat(); drawAlerts(); drawChart(); drawStale();
+  state.drawPending = false;
+  const v = state.last;
+  const fc = freshCtx();
+  const numFlash = !fc || fc.x === 1;        // accelerated runs change every number every frame
+  drawHeader(); drawPresence(); drawLabels();
+  drawCtx(fc); drawHeat(v, numFlash); drawDecision(v, fc, numFlash); drawWater(fc);
+  drawFoot(v); drawAlerts(); drawChart(); drawStale();
+}
+
+// Accelerated runs send far more lines than frames; draw at most once per frame.
+function requestDraw() {
+  if (state.drawPending) return;
+  state.drawPending = true;
+  requestAnimationFrame(() => { drawAll(); state.quiet = false; });
 }
 
 // ---------------------------------------------------------------- messages
@@ -161,7 +335,7 @@ function onMessage(topic, payload) {
   const line = new TextDecoder().decode(payload);
   if (name === 'lwt') {
     state.lwt = line === 'offline' ? 'offline' : (line === 'online' ? 'online' : state.lwt);
-    drawPresence();
+    requestDraw();
     return;
   }
   const kv = parseLine(line);
@@ -173,8 +347,7 @@ function onMessage(topic, payload) {
     state.src = v.src;
     state.tel.push(v);
     if (state.tel.length > KEEP_TEL) state.tel.shift();
-    mark('p-air', v.src); mark('p-dec', v.src); mark('p-chart', v.src);
-    drawTel(); drawChart(); drawBanner(); drawPresence();
+    mark('p-heat', v.src); mark('p-dec', v.src); mark('p-chart', v.src);
   } else if (name === 'stat') {
     const s = statView(kv);
     if (!s) return;
@@ -182,7 +355,6 @@ function onMessage(topic, payload) {
     state.fw = s.fw;
     state.src = s.src;
     mark('p-foot', s.src);
-    drawStat(); drawTel(); drawBanner(); drawChart();
   } else if (name === 'evt') {
     if (typeof kv.code !== 'string' || !/^[0-9]+$/.test(kv.t || '')) return;
     const e = { t: Number(kv.t), code: kv.code, src: kv.src };
@@ -190,45 +362,64 @@ function onMessage(topic, payload) {
     state.events.push(e);
     if (state.events.length > KEEP_EVT) state.events.shift();
     mark('p-alerts', kv.src);
-    drawAlerts();
+  } else if (name === 'ctx') {
+    const c = ctxView(kv);          // a malformed or foreign ctx line leaves the last good one in place
+    if (!c) return;
+    state.ctx = c;                  // the running water totals live in the twin; the page only shows them
+    state.ctxSeen = Date.now();
+  } else {
+    return;
   }
-  drawStale();
+  requestDraw();
 }
 
 // -------------------------------------------------------------- connection
 
 function saved(key, fallback) { return sessionStorage.getItem('coolherd.' + key) || fallback; }
 
+function connStatus(msg) {
+  $('c-status').textContent = msg;
+  $('conn-text').textContent = msg;
+}
+
+function showForm(show) {
+  $('connect').hidden = !show;
+  $('conn-line').hidden = show;
+}
+
 function connect(host, port, user, pass) {
   if (state.client) state.client.end(true);
   for (const [k, v] of [['host', host], ['port', port], ['user', user], ['pass', pass]]) sessionStorage.setItem('coolherd.' + k, v);
   state.user = user;
+  state.where = host + ':' + port;
   state.fw = null; state.src = null; state.lwt = null; state.stat = null; state.last = null;
-  state.tel = []; state.events = [];
+  state.tel = []; state.events = []; state.ctx = null; state.ctxSeen = 0;
   for (const k of Object.keys(state.seen)) state.seen[k] = 0;
-  setText('c-status', 'connecting…');
+  connStatus('connecting…');
   const client = mqtt.connect('ws://' + host + ':' + port, {
     username: user, password: pass, reconnectPeriod: 3000, connectTimeout: 5000,
     clientId: 'dash-' + Math.random().toString(16).slice(2, 10),
   });
   state.client = client;
   client.on('connect', () => {
-    setText('c-status', 'connected to ' + host + ':' + port);
-    client.subscribe(['tel', 'evt', 'stat', 'lwt'].map((n) => user + '/ch/' + n));
-    drawAll();
+    connStatus('connected to ' + state.where);
+    showForm(false);
+    client.subscribe(TOPICS.map((n) => user + '/ch/' + n));
+    requestDraw();
   });
-  client.on('reconnect', () => setText('c-status', 'reconnecting…'));
-  client.on('close', () => { setText('c-status', 'disconnected'); drawPresence(); });
-  client.on('error', (err) => setText('c-status', 'error: ' + (err && err.message ? err.message : 'connection failed')));
+  client.on('reconnect', () => connStatus('reconnecting to ' + state.where + '…'));
+  client.on('close', () => { connStatus('disconnected from ' + state.where); requestDraw(); });
+  client.on('error', (err) => connStatus('error: ' + (err && err.message ? err.message : 'connection failed')));
   client.on('message', onMessage);
-  drawAll();
+  requestDraw();
 }
 
 function setLang(lang) {
   state.lang = lang;
   document.documentElement.lang = lang;
   for (const b of document.querySelectorAll('[data-lang]')) b.classList.toggle('on', b.dataset.lang === lang);
-  drawAll();
+  state.quiet = true;
+  requestDraw();
 }
 
 async function main() {
@@ -236,7 +427,7 @@ async function main() {
     const r = await fetch('strings.json');
     state.strings = await r.json();
   } catch (e) {
-    setText('c-status', 'strings.json could not be loaded');
+    connStatus('strings.json could not be loaded');
   }
   $('c-host').value = saved('host', location.hostname || '127.0.0.1');
   $('c-port').value = saved('port', '9001');
@@ -246,6 +437,7 @@ async function main() {
     ev.preventDefault();
     connect($('c-host').value.trim(), $('c-port').value.trim(), $('c-user').value.trim(), $('c-pass').value);
   });
+  $('conn-change').addEventListener('click', () => showForm(true));
   for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
   if (CONTROLS) {
     $('controls').hidden = false;
@@ -257,8 +449,9 @@ async function main() {
   } else {
     $('controls').remove();
   }
-  setInterval(() => { drawStale(); drawPresence(); }, 1000);
-  drawAll();
+  window.addEventListener('resize', requestDraw);
+  setInterval(requestDraw, 1000);         // staleness, presence and the ctx window age even without traffic
+  requestDraw();
   if (sessionStorage.getItem('coolherd.user') && sessionStorage.getItem('coolherd.pass')) {
     connect($('c-host').value, $('c-port').value, $('c-user').value, $('c-pass').value);
   }

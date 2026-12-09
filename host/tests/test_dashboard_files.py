@@ -26,3 +26,14 @@ def test_the_vendored_client_matches_its_recorded_checksum():
 def test_the_readme_tells_a_person_to_stop_the_system_broker_themselves():
     text = Path("host/link/README.md").read_text(encoding="utf-8")
     assert "sudo systemctl stop mosquitto" in text and "COOLHERD_MQTT_USER" in text and "COOLHERD_MQTT_PASS" in text
+
+def test_the_page_has_no_ai_slop_styling():
+    css = (D / "style.css").read_text(encoding="utf-8").lower()
+    for banned in ("gradient", "backdrop-filter", "#7a4fb3", "#7c5cd6", "text-shadow"):
+        assert banned not in css, banned
+    for token in ("--paper", "--ink", "--rule", "--bar", "--z0", "--z3", "--fog", "--fan", "tabular-nums", "prefers-reduced-motion"):
+        assert token in css, token
+
+def test_the_page_listens_to_the_twin_context():
+    js = (D / "app.js").read_text(encoding="utf-8")
+    assert "'ctx'" in js and "ctxView" in js and "fogLimit" in js and "devicePixelRatio" in js
