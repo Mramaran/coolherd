@@ -237,3 +237,16 @@ Not proven, so not usable: the reset pin (M1), any retain argument (M4), `AT+NWM
 - Run: `.venv/bin/python -m host.link.twin --weather host/tests/fixtures/wx_small.csv --shed demo --ctl coolherd --days 0.0834 --seed 1 --speed 0 --out results/hil_n2.csv` (broker `make broker`, board online). Twin output: `721 rows -> results/hil_n2.csv [HIL: controller on RA6E2, shed simulated]`; `resends 3; round trip median 307.52 ms, 95th percentile 413.26 ms, maximum 3921.25 ms (PC to broker to ra6e2-p3b)` — **timed on the PC, board in the loop**. Afterwards the board returned to REAL by its own `SIM_TIMEOUT`.
 - Compare: `tools/fw/compare_hil.py --trace results/hil_n2.csv --weather host/tests/fixtures/wx_small.csv --shed demo --ctl coolherd --days 0.0834 --seed 1` → exit 0; first line of the trace `# HIL: controller on RA6E2, shed simulated`; **721 rows compared, zone/fan/fog/why equal on every row; every other column 0 differing rows** (largest difference 0).
 - Result: **PASS.** Evidence: `results/hil_n2.csv` (git-ignored, SHA-256 8f3e47445bc5c4aa1257302f00fc86d5cdb0312c7731cd7df0f7764c59f951a6), `build/n2_compare_coolherd.txt` (a08ccbdbd36f915f3096158ec92c31d22db2d6a45e533b5a49cdc9f3fc970818), `build/n2_twin_coolherd.log` (0a98c02b9a5546021ebd4f8ee7923fda0ca0b21163089acf3d874b2da1872c90).
+
+## N2, Step 7 — the same lock-step for `timer`, `thermo`, `thi`
+
+- Date: 2026-12-09. Same twin invocation with `--ctl timer|thermo|thi`, `--out results/hil_n2_<ctl>.csv`, board `ra6e2-p3b`, 40 s apart. Twin output (timed on the PC, board in the loop):
+
+| Controller | Rows | Resends | Round trip median / 95th / max |
+|---|---|---|---|
+| timer | 721 | 2 | 306.97 / 411.41 / 3465.88 ms |
+| thermo | 721 | 3 | 305.82 / 410.83 / 3486.71 ms |
+| thi | 721 | 1 | 396.20 / 411.99 / 3291.00 ms |
+
+- `tools/fw/compare_hil.py` for each: exit 0; label `# HIL: controller on RA6E2, shed simulated`; 721 rows compared; zone/fan/fog/why equal on every row; every other column 0 differing rows. Evidence: `build/n2_compare_{timer,thermo,thi}.txt`, `build/n2_twin_{timer,thermo,thi}.log`; traces (git-ignored, SHA-256 prefixes) timer 1d2b44de550aaa2e; thermo 1d2b44de550aaa2e; thi fc8db2ea3e12eb81; 
+- Result: **PASS** for all three. With N2 above: the board's controller equals the SIL for all four controllers over the 721-sample fixture.
