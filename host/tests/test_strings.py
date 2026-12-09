@@ -3,7 +3,11 @@ from host.link.lines import EVENT_BITS, NODE_EVENTS
 
 S = json.load(open("dashboard/strings.json", encoding="utf-8"))
 KEYS = [f"evt.{c}" for c in EVENT_BITS + NODE_EVENTS] + [f"why.{i}" for i in range(7)] + \
-       ["ui.fan_on", "ui.fan_off", "ui.zone", "ui.online", "ui.offline", "ui.draft"]
+       ["ui.fan_on", "ui.fan_off", "ui.zone", "ui.online", "ui.offline", "ui.draft"] + \
+       [f"city.{c}" for c in ("anand", "bhopal", "bikaner", "chennai", "guntur", "karnal", "ludhiana", "mathura", "nagpur", "raichur")] + \
+       ["ui.heat_index", "ui.fog_decision", "ui.after_fog", "ui.drop", "ui.needs", "ui.below_fog_zone", "ui.no_gate",
+        "ui.fog_on", "ui.fog_off", "ui.water", "ui.water_line", "ui.no_sim_water", "ui.accelerated", "ui.fastest",
+        "ui.alerts", "ui.controller", "ui.tag_sim", "ui.tag_real"]
 
 def test_every_code_has_all_three_languages():
     assert sorted(S["text"]) == sorted(KEYS)

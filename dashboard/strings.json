@@ -133,6 +133,146 @@
       "en": "draft translation",
       "ta": "வரைவு மொழிபெயர்ப்பு",
       "hi": "मसौदा अनुवाद"
+    },
+    "city.anand": {
+      "en": "Anand",
+      "ta": "ஆனந்த்",
+      "hi": "आणंद"
+    },
+    "city.bhopal": {
+      "en": "Bhopal",
+      "ta": "போபால்",
+      "hi": "भोपाल"
+    },
+    "city.bikaner": {
+      "en": "Bikaner",
+      "ta": "பிகானீர்",
+      "hi": "बीकानेर"
+    },
+    "city.chennai": {
+      "en": "Chennai",
+      "ta": "சென்னை",
+      "hi": "चेन्नई"
+    },
+    "city.guntur": {
+      "en": "Guntur",
+      "ta": "குண்டூர்",
+      "hi": "गुंटूर"
+    },
+    "city.karnal": {
+      "en": "Karnal",
+      "ta": "கர்னால்",
+      "hi": "करनाल"
+    },
+    "city.ludhiana": {
+      "en": "Ludhiana",
+      "ta": "லூதியானா",
+      "hi": "लुधियाना"
+    },
+    "city.mathura": {
+      "en": "Mathura",
+      "ta": "மதுரா",
+      "hi": "मथुरा"
+    },
+    "city.nagpur": {
+      "en": "Nagpur",
+      "ta": "நாக்பூர்",
+      "hi": "नागपुर"
+    },
+    "city.raichur": {
+      "en": "Raichur",
+      "ta": "ராய்ச்சூர்",
+      "hi": "रायचूर"
+    },
+    "ui.heat_index": {
+      "en": "Heat index",
+      "ta": "வெப்பக் குறியீடு",
+      "hi": "ताप सूचकांक"
+    },
+    "ui.fog_decision": {
+      "en": "Fog decision",
+      "ta": "பனித்தெளிப்பு முடிவு",
+      "hi": "फॉगिंग का निर्णय"
+    },
+    "ui.after_fog": {
+      "en": "predicted after fog",
+      "ta": "பனித்தெளிப்புக்குப் பிறகு எதிர்பார்க்கப்படுவது",
+      "hi": "फॉगिंग के बाद अनुमानित"
+    },
+    "ui.drop": {
+      "en": "drop",
+      "ta": "குறைவு",
+      "hi": "गिरावट"
+    },
+    "ui.needs": {
+      "en": "needs ≥ {need}",
+      "ta": "தேவை ≥ {need}",
+      "hi": "आवश्यक ≥ {need}"
+    },
+    "ui.below_fog_zone": {
+      "en": "Below the fog zone: no fog decision",
+      "ta": "பனித்தெளிப்பு மண்டலத்திற்குக் கீழ்: பனித்தெளிப்பு முடிவு இல்லை",
+      "hi": "फॉगिंग क्षेत्र से नीचे: फॉगिंग का कोई निर्णय नहीं"
+    },
+    "ui.no_gate": {
+      "en": "This controller does not check the gain",
+      "ta": "இந்தக் கட்டுப்படுத்தி பயனைச் சரிபார்ப்பதில்லை",
+      "hi": "यह कंट्रोलर लाभ की जाँच नहीं करता"
+    },
+    "ui.fog_on": {
+      "en": "Fog ON",
+      "ta": "பனித்தெளிப்பு இயக்கத்தில்",
+      "hi": "फॉगिंग चालू"
+    },
+    "ui.fog_off": {
+      "en": "Fog OFF",
+      "ta": "பனித்தெளிப்பு நிறுத்தத்தில்",
+      "hi": "फॉगिंग बंद"
+    },
+    "ui.water": {
+      "en": "Water (simulated shed model)",
+      "ta": "நீர் (உருவகப்படுத்தப்பட்ட கொட்டகை மாதிரி)",
+      "hi": "पानी (सिम्युलेटेड शेड मॉडल)"
+    },
+    "ui.water_line": {
+      "en": "{sprayed} L sprayed · {wasted} L did not cool",
+      "ta": "{sprayed} L தெளிக்கப்பட்டது · {wasted} L குளிர்விக்கவில்லை",
+      "hi": "{sprayed} L फुहार · {wasted} L से ठंडक नहीं मिली"
+    },
+    "ui.no_sim_water": {
+      "en": "No simulator running. Water is only counted for the simulated shed.",
+      "ta": "சிமுலேட்டர் இயங்கவில்லை. நீர் அளவு உருவகப்படுத்தப்பட்ட கொட்டகைக்கு மட்டுமே கணக்கிடப்படும்.",
+      "hi": "कोई सिम्युलेटर नहीं चल रहा। पानी की गिनती केवल सिम्युलेटेड शेड के लिए होती है।"
+    },
+    "ui.accelerated": {
+      "en": "accelerated ×{x}",
+      "ta": "வேகப்படுத்தப்பட்டது ×{x}",
+      "hi": "तेज़ किया गया ×{x}"
+    },
+    "ui.fastest": {
+      "en": "as fast as possible",
+      "ta": "முடிந்தவரை வேகமாக",
+      "hi": "जितना तेज़ हो सके"
+    },
+    "ui.alerts": {
+      "en": "Alerts",
+      "ta": "எச்சரிக்கைகள்",
+      "hi": "चेतावनियाँ"
+    },
+    "ui.controller": {
+      "en": "Controller",
+      "ta": "கட்டுப்படுத்தி",
+      "hi": "कंट्रोलर"
+    },
+    "ui.tag_sim": {
+      "en": "SIMULATED",
+      "ta": "உருவகப்படுத்தப்பட்டது",
+      "hi": "सिम्युलेटेड"
+    },
+    "ui.tag_real": {
+      "en": "REAL SENSOR",
+      "ta": "உண்மையான உணரி",
+      "hi": "असली सेंसर"
     }
   }
 }
