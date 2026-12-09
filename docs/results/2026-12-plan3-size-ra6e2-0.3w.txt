@@ -1,0 +1,27 @@
+Source: /home/mrmaran/mrmaran/Hacakthon/VLSID/build/fw/coolherd.map
+Code flash (code + constants + initialised-data image): 42800 bytes (41.8 KB) of 262144 (256 KB), 16.3 %
+  __flash_vectors$$                              92
+  __flash_readonly$$                          42520
+  .init                                           4
+  .fini                                           4
+  __flash_init_array$$                            4
+  __flash_fini_array$$                            4
+  __flash_arm.exidx$$                             8
+  __ram_from_flash$$ (load image)               164
+RAM (.data + .bss + stack + heap): 9828 bytes (9.6 KB) of 40960 (40 KB), 24.0 %
+  __ram_from_flash$$                            164
+  __ram_zero_nocache$$                           28
+  __ram_noinit$$                               4120
+  __ram_zero$$                                 5516
+  of which main stack 4096, heap 0, data and bss 5732
+Ten largest input sections (functions and objects, -ffunction-sections/-fdata-sections):
+      4096  .bss.g_main_stack                        startup.o
+      1980  .text.proto_format_stat                  proto.o
+      1804  .text.proto_parse                        proto.o
+      1800  .text.proto_format_tel                   proto.o
+      1488  .text                                    libg_nano.a(libc_a-strstr.o)
+      1364  .bss.s_q                                 main_loop.o
+      1136  .text.ctl_step                           ctl.o
+      1072  .text.hal_entry                          main_loop.o
+      1048  .text.node_on_line                       node.o
+      1024  .bss.s_node                              main_loop.o
