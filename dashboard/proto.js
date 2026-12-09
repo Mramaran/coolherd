@@ -116,6 +116,11 @@ export function hasReading(v) {
   return !!v && !v.fault;
 }
 
+// True while an actuator is on, or for holdMs after it was last on: a ×233 fog pulse would otherwise flash too briefly to see.
+export function holdOn(onNow, lastOnMs, nowMs, holdMs) {
+  return onNow || (lastOnMs > 0 && nowMs - lastOnMs < holdMs);
+}
+
 export function fogLimit(zone, ctl, delta, dm) {
   if (ctl !== 'C') return { kind: 'nogate' };
   if (zone !== 2 && zone !== 3) return { kind: 'below' };

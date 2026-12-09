@@ -92,3 +92,9 @@ test('hasReading: a sensor fault means there is no reading to show', () => {
   assert.equal(p.hasReading(p.telView(p.parseLine(SPEC.replace('flt=0', 'flt=1')))), false);
   assert.equal(p.hasReading(null), false);
 });
+test('holdOn keeps a short pulse visible for holdMs', () => {
+  assert.equal(p.holdOn(true, 0, 5000, 1500), true);
+  assert.equal(p.holdOn(false, 1000, 2499, 1500), true);
+  assert.equal(p.holdOn(false, 1000, 2500, 1500), false);
+  assert.equal(p.holdOn(false, 0, 100, 1500), false);
+});

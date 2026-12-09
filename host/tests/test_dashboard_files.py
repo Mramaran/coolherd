@@ -37,3 +37,15 @@ def test_the_page_has_no_ai_slop_styling():
 def test_the_page_listens_to_the_twin_context():
     js = (D / "app.js").read_text(encoding="utf-8")
     assert "'ctx'" in js and "ctxView" in js and "fogLimit" in js and "devicePixelRatio" in js
+
+def test_the_fan_and_fogger_icons_are_inline_and_respect_reduced_motion():
+    html = (D / "index.html").read_text(encoding="utf-8")
+    for act in ("dec-fan", "dec-fog"):
+        i = html.index(f'id="{act}"')
+        assert "<svg" in html[i:i + 1500] and f'id="{act}-t"' in html[i:i + 1500], act
+    assert "<img" not in html
+    css = (D / "style.css").read_text(encoding="utf-8")
+    rm = css[css.index("prefers-reduced-motion"):]
+    assert "@keyframes" in css and ".spin" in rm and ".mist" in rm
+    js = (D / "app.js").read_text(encoding="utf-8")
+    assert "'dec-fan-t'" in js and "'dec-fog-t'" in js and "holdOn" in js

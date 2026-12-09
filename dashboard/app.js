@@ -2,7 +2,7 @@
 // Every received value reaches the page through textContent; the chart is drawn on a canvas.
 import {
   parseLine, telView, statView, banner, text, isStale, dayToDate,
-  ctxView, ctxVisible, fogLimit, cityName, modeTag, hasReading,
+  ctxView, ctxVisible, fogLimit, cityName, modeTag, hasReading, holdOn,
 } from './proto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +11,7 @@ const CONTROLS = params.get('controls') === '1';
 const CTL_NAME = { C: 'CoolHerd', T: 'Timer', H: 'Thermostat', I: 'THI only' };
 const TOPICS = ['tel', 'evt', 'stat', 'lwt', 'ctx'];
 const KEEP_TEL = 360;
+const ACT_HOLD_MS = 1500;               // fan/fog animation stays on this long after the last ON sample
 const KEEP_EVT = 50;
 const THI_LO = 60, THI_HI = 100;
 const BAD_EVENTS = new Set(['FOG_BLOCKED', 'HEAT_SEVERE', 'SENSOR_FAULT', 'FAILSAFE_ON']);
@@ -233,10 +234,14 @@ function drawDecision(v, fc, numFlash) {
   const why = tr('why.' + v.why);
   put('dec-why', why.text, true);
   draftMark('dec-why-draft', why.draft);
-  put('dec-fan', tr(v.fan ? 'ui.fan_on' : 'ui.fan_off').text, true);
-  put('dec-fog', tr(v.fog ? 'ui.fog_on' : 'ui.fog_off').text, true);
+  put('dec-fan-t', tr(v.fan ? 'ui.fan_on' : 'ui.fan_off').text, true);
+  put('dec-fog-t', tr(v.fog ? 'ui.fog_on' : 'ui.fog_off').text, true);
   $('dec-fan').classList.toggle('on', v.fan);
   $('dec-fog').classList.toggle('on', v.fog);
+  const now = Date.now();                  // the words show the true state; only the motion is held
+  const live = !isStale(state.seen['p-dec'], now);   // no motion on a stale panel: it would look like live equipment
+  $('dec-fan').classList.toggle('spin', live && holdOn(v.fan, state.fanOnMs, now, ACT_HOLD_MS));
+  $('dec-fog').classList.toggle('mist', live && holdOn(v.fog, state.fogOnMs, now, ACT_HOLD_MS));
 }
 
 function drawFoot(v) {
@@ -391,6 +396,8 @@ function onMessage(topic, payload) {
     if (!v) return;
     state.last = v;
     state.src = v.src;
+    if (v.fan) state.fanOnMs = Date.now();
+    if (v.fog) state.fogOnMs = Date.now();
     state.tel.push(v);
     if (state.tel.length > KEEP_TEL) state.tel.shift();
     mark('p-heat', v.src); mark('p-dec', v.src); mark('p-chart', v.src);
@@ -441,7 +448,7 @@ function connect(host, port, user, pass) {
   state.user = user;
   state.where = host + ':' + port;
   state.fw = null; state.src = null; state.lwt = null; state.stat = null; state.last = null;
-  state.tel = []; state.events = []; state.ctx = null; state.ctxSeen = 0;
+  state.tel = []; state.events = []; state.ctx = null; state.ctxSeen = 0; state.fanOnMs = 0; state.fogOnMs = 0;
   for (const k of Object.keys(state.seen)) state.seen[k] = 0;
   connStatus('connecting…');
   const client = mqtt.connect('ws://' + host + ':' + port, {
