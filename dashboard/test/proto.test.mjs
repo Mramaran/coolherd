@@ -86,3 +86,9 @@ test('modeTag agrees with the banner and hides when the banner has no mode', () 
     assert.equal(p.modeTag(fw, src), null, String(fw) + '/' + src);
   }
 });
+test('hasReading: a sensor fault means there is no reading to show', () => {
+  const v = p.telView(p.parseLine(SPEC));
+  assert.equal(p.hasReading(v), true);
+  assert.equal(p.hasReading(p.telView(p.parseLine(SPEC.replace('flt=0', 'flt=1')))), false);
+  assert.equal(p.hasReading(null), false);
+});

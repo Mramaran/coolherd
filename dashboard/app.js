@@ -2,7 +2,7 @@
 // Every received value reaches the page through textContent; the chart is drawn on a canvas.
 import {
   parseLine, telView, statView, banner, text, isStale, dayToDate,
-  ctxView, ctxVisible, fogLimit, cityName, modeTag,
+  ctxView, ctxVisible, fogLimit, cityName, modeTag, hasReading,
 } from './proto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -192,8 +192,15 @@ function drawScale(thi) {
 
 function drawHeat(v, numFlash) {
   if (!v) { drawScale(null); return; }
-  put('thi', v.thi.toFixed(1), numFlash);
   const z = $('zone-label');
+  if (!hasReading(v)) {
+    for (const id of ['thi', 'air-t', 'air-rh', 'air-tw']) put(id, '–');
+    z.textContent = tr('evt.SENSOR_FAULT').text;
+    z.className = 'zone-label fault';
+    drawScale(null);
+    return;
+  }
+  put('thi', v.thi.toFixed(1), numFlash);
   z.textContent = tr('ui.zone').text + ' ' + v.zone;
   z.className = 'zone-label' + (v.zone >= 0 && v.zone <= 3 ? ' z' + v.zone : '');
   drawScale(v.thi);
@@ -204,7 +211,7 @@ function drawHeat(v, numFlash) {
 
 function drawDecision(v, fc, numFlash) {
   if (!v) return;
-  const lim = fogLimit(v.zone, v.ctl, state.stat?.delta ?? null, fc?.dm ?? null);
+  const lim = hasReading(v) ? fogLimit(v.zone, v.ctl, state.stat?.delta ?? null, fc?.dm ?? null) : { kind: 'fault' };
   const gated = lim.kind === 'need' || lim.kind === 'unknown';
   $('dec-pred').hidden = !gated;
   $('dec-gate').hidden = gated;
@@ -219,7 +226,7 @@ function drawDecision(v, fc, numFlash) {
       put('dec-which', '(' + (lim.which === 'delta' ? 'Δ' : 'Δmax') + ' · ' + tr('ui.zone').text + ' ' + v.zone + ')');
     }
   } else {
-    const gate = tr(lim.kind === 'below' ? 'ui.below_fog_zone' : 'ui.no_gate');
+    const gate = tr({ below: 'ui.below_fog_zone', nogate: 'ui.no_gate', fault: 'evt.SENSOR_FAULT' }[lim.kind]);
     put('dec-gate-t', gate.text, true);
     draftMark('dec-gate-draft', gate.draft);
   }
@@ -322,7 +329,12 @@ function drawChart() {
   const line = (key, colour, width, dash) => {
     g.strokeStyle = colour; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = 'round';
     g.beginPath();
-    pts.forEach((p, i) => (i ? g.lineTo(x(i), y(p[key])) : g.moveTo(x(i), y(p[key]))));
+    let pen = false;                     // a faulted sample breaks the line instead of dropping it to 0
+    pts.forEach((p, i) => {
+      if (!hasReading(p)) { pen = false; return; }
+      if (pen) g.lineTo(x(i), y(p[key])); else g.moveTo(x(i), y(p[key]));
+      pen = true;
+    });
     g.stroke();
   };
   line('fc', col.z2, 1.5, [5, 4]);

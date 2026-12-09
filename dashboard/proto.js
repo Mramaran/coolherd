@@ -111,6 +111,11 @@ export function ctxVisible(ctxSeenMs, nowMs, telSrc) {
 }
 
 // Which limit gates the fog at this zone: zone 2 uses delta, zone 3 the maximum (dm). Only the CoolHerd controller ('C') is gated.
+// With flt=1 the board's T, RH and THI fields are not measurements (the emulator in REAL sends zeros).
+export function hasReading(v) {
+  return !!v && !v.fault;
+}
+
 export function fogLimit(zone, ctl, delta, dm) {
   if (ctl !== 'C') return { kind: 'nogate' };
   if (zone !== 2 && zone !== 3) return { kind: 'below' };

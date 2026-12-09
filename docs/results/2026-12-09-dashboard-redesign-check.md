@@ -36,6 +36,12 @@ Same check stack. Twin run on Chennai at `--speed 360 --delta-d 20`, then stoppe
 | Tamil view fully translated | RH, wet bulb, chart heading, legend, strip labels, thresholds and connection line in Tamil, with draft marks | fix-tamil-labels-960.jpg |
 | Emulator back in REAL after the twin stops (SIM_TIMEOUT) | banner "EMULATOR · NO SENSOR"; mode tag hidden; context line "Real sensor · no simulation running" on the same line, no jump; water row shows the no-simulator note | fix-emulator-real-960.jpg |
 
-**Open, recorded and not fixed:** with a sensor fault (the emulator in REAL has no sensor), the page shows THI 0.0, a green "Zone 0" and the chart line at the bottom. This was the same before the redesign. On the board with the HS4001 working it does not appear. A follow-up should blank the readings when `flt=1`.
+**Sensor fault display (fixed after this check):** on a sensor fault the page used to show THI 0.0, a green "Zone 0" and the chart line at the bottom, as before the redesign. With `flt=1` it now shows:
+- dashes for THI, °C, RH and wet bulb
+- a red "Sensor fault" label where the zone label was
+- "Sensor fault" in the decision panel
+- a gap in the chart lines, not a drop to 0
+
+The fail-safe fan state is still shown. Checked with the emulator in REAL (fix-sensor-fault-960.jpg), and the normal SIM readings and chart line are unchanged.
 
 **Still not checked on screen:** the real RA6E2 board in the loop, and the S1 press on the board.
