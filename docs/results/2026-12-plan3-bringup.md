@@ -222,3 +222,11 @@ Not proven, so not usable: the reset pin (M1), any retain argument (M4), `AT+NWM
 - Over the recording (130 lines): 63 telemetry lines with `n` = 1…63, every step +1, `t` 10…630 s; **59 telemetry lines inside the 600 s window** timed on the PC (window boundaries taken as subscriber line counts, so ±1 line); 63 `stat` lines (the port's 10 s re-send, decision B); `T` 3114…3132 (31.14–31.32 °C), `H` 5994…6045 (59.9–60.5 %), near H1's room values; **every payload matches `^[A-Za-z0-9=;:._-]+$`** (0 failures).
 - Dashboard (`make dashboard`, already serving on port 8000; the person read the page): banner **`REAL SENSOR · REAL CONTROLLER`**, `online`, air 31.3 °C 60 %, THI 81.7, zone 2, fans on.
 - Result: **PASS.** Evidence: `build/n1.log` (SHA-256 c1172ed556e155be8de9d24789544ba68e0f5e57155b52d46a33890ef7b75d2c), `build/broker/mosquitto.log`.
+
+## N1, Step 5 — the board answers commands like the emulator
+
+- Date: 2026-12-09. The person published `C;thr=70:76:82`, `C;delta=15`, `C;ctl=thi`, `C;src=sim`, `C;bogus=1`, `C;src=real` to `coolherd/ch/in`, 3 s apart; the board's `stat` replies were taken from the subscriber (`build/n1b.log`, SHA-256 1f5f79cc3098f4299de2328fc6db83ca4404b6c88f8175a25589688b8cc7b786).
+- Reference: **deviation from the plan** — `make emu` publishes on the same topics as the board, so instead the same six lines were fed to the emulator's node (`host.node_ffi.Node`, the same `core/` library `host/link/emu.py` wraps, connected, REAL value 31.00 °C / 60.00 %) without MQTT.
+- Observed: all six `stat` lines equal field by field apart from `fw`, `boot`, `eps`, `mu` (and those four were equal too, except `fw`): thresholds, delta, controller `I`, source S then R, `rej=1` after the bogus command. Evidence: `build/n1_step5_compare.txt` (SHA-256 aaa92fbfe13d58667eec24c02c553a0eacb61da35e8dbe167706eee17345be8f).
+- Result: **PASS.**
+- Afterwards the board keeps `thr=70:76:82;delta=15;ctl=I` until its next boot (settings are not persisted, P2 4.2).
