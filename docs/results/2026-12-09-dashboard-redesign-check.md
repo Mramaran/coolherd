@@ -24,3 +24,18 @@
 - "RH", "wet bulb", "thresholds", the chart heading and legend stay English in Tamil and Hindi.
 - The zone label shows "Zone n" without "moderate" or "severe".
 - The page moves up one line when the context line hides.
+
+## After the final-review fixes (05e70e3)
+
+Same check stack. Twin run on Chennai at `--speed 360 --delta-d 20`, then stopped.
+
+| Check | Seen | Screenshot |
+|---|---|---|
+| Speed caption is the measured speed-up | "accelerated ×233" with the emulator at a requested ×360 | fix-measured-speed-960.jpg |
+| Footer stays live in a long run | not greyed after 36 s | fix-tamil-labels-960.jpg |
+| Tamil view fully translated | RH, wet bulb, chart heading, legend, strip labels, thresholds and connection line in Tamil, with draft marks | fix-tamil-labels-960.jpg |
+| Emulator back in REAL after the twin stops (SIM_TIMEOUT) | banner "EMULATOR · NO SENSOR"; mode tag hidden; context line "Real sensor · no simulation running" on the same line, no jump; water row shows the no-simulator note | fix-emulator-real-960.jpg |
+
+**Open, recorded and not fixed:** with a sensor fault (the emulator in REAL has no sensor), the page shows THI 0.0, a green "Zone 0" and the chart line at the bottom. This was the same before the redesign. On the board with the HS4001 working it does not appear. A follow-up should blank the readings when `flt=1`.
+
+**Still not checked on screen:** the real RA6E2 board in the loop, and the S1 press on the board.
